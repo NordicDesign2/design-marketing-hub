@@ -1,0 +1,279 @@
+/*
+ * Design & Marketing Hub – server for Railway
+ * Express + SQLite (built into Node 22). Logins with roles; every change is
+ * written to an audit log on the server, signed with the signed-in person.
+ */
+const express = require("express");
+const crypto = require("node:crypto");
+const path = require("node:path");
+const fs = require("node:fs");
+const { DatabaseSync } = require("node:sqlite");
+
+const PORT = process.env.PORT || 3000;
+const SECRET = process.env.SESSION_SECRET;
+const PROD = process.env.NODE_ENV === "production" || !!process.env.RAILWAY_ENVIRONMENT;
+if (!SECRET || SECRET.length < 32) {
+  if (PROD) { console.error("Set SESSION_SECRET (at least 32 random characters) in Railway variables."); process.exit(1); }
+  console.warn("SESSION_SECRET not set – using a temporary one (sign-ins reset on restart).");
+}
+const KEY = SECRET || crypto.randomBytes(32).toString("hex");
+const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, "data");
+fs.mkdirSync(DATA_DIR, { recursive: true });
+
+/* ── Database ─────────────────────────────────────── */
+const db = new DatabaseSync(path.join(DATA_DIR, "hub.sqlite"));
+db.exec(`
+  PRAGMA journal_mode = WAL;
+  CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, name TEXT NOT NULL, email TEXT UNIQUE NOT NULL,
+    role TEXT NOT NULL, pass TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1, created_at TEXT);
+  CREATE TABLE IF NOT EXISTS docs (col TEXT NOT NULL, id TEXT NOT NULL, data TEXT NOT NULL,
+    created_at TEXT, created_by TEXT, updated_at TEXT, updated_by TEXT, PRIMARY KEY (col, id));
+  CREATE TABLE IF NOT EXISTS activity (id TEXT PRIMARY KEY, entity TEXT, entity_id TEXT, label TEXT,
+    action TEXT, changes TEXT, text TEXT, by TEXT, at TEXT);
+  CREATE INDEX IF NOT EXISTS activity_entity ON activity(entity_id);
+  CREATE INDEX IF NOT EXISTS activity_at ON activity(at);
+`);
+
+const COLS = ["tasks", "requests", "print", "stock", "resources", "social", "events", "quotes", "labels", "matfiles", "newcodes", "audits", "auditcounts", "translations", "glossary", "testdocs", "links"];
+const ROLES = ["admin", "design", "marketing", "team", "sales", "warehouse", "translator"];
+const uid = () => Date.now().toString(36) + crypto.randomBytes(4).toString("hex");
+const now = () => new Date().toISOString();
+
+/* ── Passwords (scrypt, no native modules) ────────── */
+function hash(pw) { const salt = crypto.randomBytes(16); return "s1$" + salt.toString("hex") + "$" + crypto.scryptSync(pw, salt, 64).toString("hex"); }
+function verify(pw, stored) {
+  const [, s, h] = String(stored).split("$"); if (!s || !h) return false;
+  const got = crypto.scryptSync(pw, Buffer.from(s, "hex"), 64);
+  return crypto.timingSafeEqual(got, Buffer.from(h, "hex"));
+}
+
+// First admin from Railway variables
+if (process.env.ADMIN_EMAIL && process.env.ADMIN_PASSWORD) {
+  const email = process.env.ADMIN_EMAIL.toLowerCase().trim();
+  if (!db.prepare("SELECT id FROM users WHERE email = ?").get(email)) {
+    db.prepare("INSERT INTO users (id,name,email,role,pass,active,created_at) VALUES (?,?,?,?,?,1,?)")
+      .run(uid(), process.env.ADMIN_NAME || "Admin", email, "admin", hash(process.env.ADMIN_PASSWORD), now());
+    console.log("Created admin user", email);
+  }
+}
+
+/* ── Sessions: signed cookie ──────────────────────── */
+const sign = v => crypto.createHmac("sha256", KEY).update(v).digest("base64url");
+function setSession(res, userId) {
+  const body = Buffer.from(JSON.stringify({ u: userId, e: Date.now() + 1000 * 60 * 60 * 24 * 14 })).toString("base64url");
+  res.cookie("hub", body + "." + sign(body), { httpOnly: true, sameSite: "lax", secure: PROD, maxAge: 1000 * 60 * 60 * 24 * 14 });
+}
+function readSession(req) {
+  const raw = (req.headers.cookie || "").split(/;\s*/).find(c => c.startsWith("hub="));
+  if (!raw) return null;
+  const [body, sig] = raw.slice(4).split(".");
+  if (!body || !sig) return null;
+  const a = Buffer.from(sign(body)), b = Buffer.from(sig);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+  try { const s = JSON.parse(Buffer.from(body, "base64url").toString()); if (s.e < Date.now()) return null;
+    return db.prepare("SELECT id,name,email,role,active FROM users WHERE id = ?").get(s.u) || null; } catch (e) { return null; }
+}
+
+/* ── Permissions ──────────────────────────────────── */
+// what each role may do with each collection
+const CAN = {
+  admin: { read: COLS, write: COLS },
+  team: { read: COLS, write: COLS },
+  design: { read: COLS, write: COLS },
+  marketing: { read: COLS, write: COLS },
+  sales: { read: ["requests", "resources", "events", "matfiles", "testdocs"], create: ["requests"] },
+  translator: { read: ["translations", "matfiles", "glossary", "testdocs", "links"], fields: { translations: ["status", "result", "resultName", "log", "nextUp", "passedBy", "passedAt", "segments"] } },
+  warehouse: { read: ["requests", "stock", "resources", "events", "matfiles", "audits", "auditcounts", "testdocs"], create: ["audits", "auditcounts"], fields: { requests: ["pack", "status"], stock: ["onHand", "lastCounted"], audits: ["status", "finishedAt", "finishedBy", "summary"], auditcounts: ["n", "damaged", "note", "by", "at", "audit", "stockId"] } },
+};
+function visibleRows(user, col) {
+  const rows = db.prepare("SELECT * FROM docs WHERE col = ?").all(col).map(rowOut);
+  if (["admin", "team", "design", "marketing"].includes(user.role)) return rows;
+  if (col === "requests" && user.role === "sales") return rows.filter(r => r.createdBy === user.id);
+  if (col === "translations" && user.role === "translator") return rows.filter(r => r.translator === user.name);
+  if (col === "requests" && user.role === "warehouse") return rows.filter(r => r.type === "Event materials");
+  if (col === "resources") return rows.filter(r => r.public);
+  return rows;
+}
+const rowOut = r => ({ ...JSON.parse(r.data), id: r.id, createdAt: r.created_at, createdBy: r.created_by, updatedAt: r.updated_at, updatedBy: r.updated_by });
+
+const QUIET = new Set(["updatedAt", "updatedBy", "createdAt", "createdBy", "id", "booked"]);
+function diff(a, b) {
+  const out = [];
+  for (const k of new Set([...Object.keys(a || {}), ...Object.keys(b || {})])) {
+    if (QUIET.has(k)) continue;
+    if (JSON.stringify(a?.[k] ?? "") !== JSON.stringify(b?.[k] ?? "")) out.push({ f: k, from: a?.[k] ?? "", to: b?.[k] ?? "" });
+  }
+  return out;
+}
+function clean(body) {
+  const out = {};
+  for (const [k, v] of Object.entries(body || {})) {
+    if (QUIET.has(k) || !/^[a-zA-Z][a-zA-Z0-9_]{0,40}$/.test(k)) continue;
+    if (typeof v === "string") out[k] = v.slice(0, 5000);
+    else if (typeof v === "number" || typeof v === "boolean") out[k] = v;
+  }
+  return out;
+}
+const logStmt = db.prepare("INSERT INTO activity (id,entity,entity_id,label,action,changes,text,by,at) VALUES (?,?,?,?,?,?,?,?,?)");
+const log = (user, col, id, label, action, changes = [], text = "") => logStmt.run(uid(), col, id, String(label || "").slice(0, 200), action, JSON.stringify(changes.slice(0, 12)), text.slice(0, 2000), user.id, now());
+const labelOf = d => d.title || d.item || d.name || "";
+
+/* ── App ──────────────────────────────────────────── */
+const app = express();
+app.disable("x-powered-by");
+app.set("trust proxy", 1);
+app.use(express.json({ limit: "200kb" }));
+app.use((req, res, next) => {
+  res.set({ "X-Content-Type-Options": "nosniff", "Referrer-Policy": "same-origin", "X-Frame-Options": "SAMEORIGIN" });
+  next();
+});
+// CSRF: state-changing API calls must come from this site
+app.use("/api", (req, res, next) => {
+  if (["GET", "HEAD"].includes(req.method)) return next();
+  const origin = req.headers.origin;
+  if (origin && new URL(origin).host !== req.headers.host) return res.status(403).json({ error: "Cross-site request refused" });
+  next();
+});
+
+const auth = (req, res, next) => {
+  const u = readSession(req);
+  if (!u || !u.active) return res.status(401).json({ error: "Please sign in" });
+  req.user = u; next();
+};
+const admin = (req, res, next) => req.user.role === "admin" ? next() : res.status(403).json({ error: "Admins only" });
+
+app.get("/api/health", (req, res) => res.json({ hub: true }));
+
+const attempts = new Map();
+app.post("/api/login", (req, res) => {
+  const ip = req.ip, a = attempts.get(ip) || { n: 0, t: Date.now() };
+  if (Date.now() - a.t > 15 * 60e3) { a.n = 0; a.t = Date.now(); }
+  if (a.n >= 10) return res.status(429).json({ error: "Too many tries. Wait 15 minutes." });
+  const { email, password } = req.body || {};
+  const u = db.prepare("SELECT * FROM users WHERE email = ?").get(String(email || "").toLowerCase().trim());
+  if (!u || !u.active || !verify(String(password || ""), u.pass)) { a.n++; attempts.set(ip, a); return res.status(401).json({ error: "That email and password don't match." }); }
+  attempts.delete(ip);
+  setSession(res, u.id);
+  res.json({ user: { id: u.id, name: u.name, role: u.role } });
+});
+app.post("/api/logout", (req, res) => { res.clearCookie("hub"); res.status(204).end(); });
+app.get("/api/me", auth, (req, res) => res.json({ user: { id: req.user.id, name: req.user.name, role: req.user.role } }));
+
+app.get("/api/data", auth, (req, res) => {
+  const can = CAN[req.user.role] || {};
+  const data = {};
+  for (const c of COLS) data[c] = (can.read || []).includes(c) ? visibleRows(req.user, c) : [];
+  data.activity = ["admin", "team", "design", "marketing"].includes(req.user.role)
+    ? db.prepare("SELECT * FROM activity ORDER BY at DESC LIMIT 400").all().map(actOut) : [];
+  const users = db.prepare("SELECT id,name FROM users").all();
+  res.json({ data, users });
+});
+const actOut = a => ({ id: a.id, entity: a.entity, entityId: a.entity_id, label: a.label, action: a.action, changes: JSON.parse(a.changes || "[]"), text: a.text, by: a.by, at: a.at });
+
+app.get("/api/activity", auth, (req, res) => {
+  const id = String(req.query.entityId || "");
+  const rows = db.prepare("SELECT * FROM activity WHERE entity_id = ? ORDER BY at DESC LIMIT 200").all(id).map(actOut);
+  if (!["admin", "team", "design", "marketing"].includes(req.user.role)) {
+    const doc = db.prepare("SELECT col FROM docs WHERE id = ?").get(id);
+    if (!doc || !(CAN[req.user.role].read || []).includes(doc.col)) return res.json({ items: [] });
+  }
+  res.json({ items: rows });
+});
+app.post("/api/activity", auth, (req, res) => {
+  const { entity, entityId, text } = req.body || {};
+  if (!COLS.includes(entity) || !text) return res.status(400).json({ error: "Missing note" });
+  const doc = db.prepare("SELECT * FROM docs WHERE col = ? AND id = ?").get(entity, String(entityId));
+  if (!doc) return res.status(404).json({ error: "Not found" });
+  const can = CAN[req.user.role];
+  const ok = (can.write || []).includes(entity) || (can.fields && can.fields[entity]);
+  if (!ok) return res.status(403).json({ error: "Not allowed" });
+  log(req.user, entity, doc.id, labelOf(JSON.parse(doc.data)), "comment", [], String(text));
+  res.status(201).json({ ok: true });
+});
+
+app.post("/api/:col", (req, res, next) => COLS.includes(req.params.col) ? next() : next("route"), auth, (req, res) => {
+  const col = req.params.col, can = CAN[req.user.role];
+  if (!(can.write || []).includes(col) && !(can.create || []).includes(col)) return res.status(403).json({ error: "Not allowed" });
+  const body = clean(req.body);
+  if (req.user.role === "sales") { body.status = "New"; if (!body.requester) body.requester = req.user.name; }
+  const id = uid(), t = now();
+  db.prepare("INSERT INTO docs (col,id,data,created_at,created_by,updated_at,updated_by) VALUES (?,?,?,?,?,?,?)").run(col, id, JSON.stringify(body), t, req.user.id, t, req.user.id);
+  log(req.user, col, id, labelOf(body), "created");
+  res.status(201).json({ id });
+});
+
+app.put("/api/:col/:id", (req, res, next) => COLS.includes(req.params.col) ? next() : next("route"), auth, (req, res) => {
+  const { col, id } = req.params, can = CAN[req.user.role];
+  const row = db.prepare("SELECT * FROM docs WHERE col = ? AND id = ?").get(col, id);
+  if (!row) return res.status(404).json({ error: "Not found" });
+  let patch = clean(req.body);
+  if (!(can.write || []).includes(col)) {
+    const allowed = can.fields && can.fields[col];
+    if (!allowed) return res.status(403).json({ error: "Not allowed" });
+    patch = Object.fromEntries(Object.entries(patch).filter(([k]) => allowed.includes(k)));
+    if (col === "requests" && JSON.parse(row.data).type !== "Event materials") return res.status(403).json({ error: "Not allowed" });
+  }
+  const prev = JSON.parse(row.data), next = { ...prev, ...patch };
+  const changes = diff(prev, next);
+  if (!changes.length) return res.json({ id });
+  db.prepare("UPDATE docs SET data = ?, updated_at = ?, updated_by = ? WHERE col = ? AND id = ?").run(JSON.stringify(next), now(), req.user.id, col, id);
+  log(req.user, col, id, labelOf(next), "updated", changes);
+  res.json({ id });
+});
+
+app.delete("/api/:col/:id", (req, res, next) => COLS.includes(req.params.col) ? next() : next("route"), auth, (req, res) => {
+  const { col, id } = req.params;
+  if (!(CAN[req.user.role].write || []).includes(col)) return res.status(403).json({ error: "Not allowed" });
+  const row = db.prepare("SELECT * FROM docs WHERE col = ? AND id = ?").get(col, id);
+  if (!row) return res.status(204).end();
+  db.prepare("DELETE FROM docs WHERE col = ? AND id = ?").run(col, id);
+  log(req.user, col, id, labelOf(JSON.parse(row.data)), "deleted", [], row.data.slice(0, 2000)); // keep a copy of what was deleted
+  res.status(204).end();
+});
+
+// Practitioner page: no login
+app.get("/api/public/resources", (req, res) => {
+  const items = db.prepare("SELECT * FROM docs WHERE col = 'resources'").all().map(rowOut).filter(r => r.public)
+    .map(({ id, title, kind, brand, url, summary }) => ({ id, title, kind, brand, url, summary, public: true }));
+  res.json({ items });
+});
+
+// People
+app.get("/api/users", auth, admin, (req, res) => res.json({ users: db.prepare("SELECT id,name,email,role,active FROM users ORDER BY name").all().map(u => ({ ...u, active: !!u.active })) }));
+app.post("/api/users", auth, admin, (req, res) => {
+  const { name, email, role, password } = req.body || {};
+  if (!name || !email || !ROLES.includes(role) || String(password || "").length < 10) return res.status(400).json({ error: "Name, email, role and a password of 10+ characters are needed" });
+  try {
+    const id = uid();
+    db.prepare("INSERT INTO users (id,name,email,role,pass,active,created_at) VALUES (?,?,?,?,?,1,?)").run(id, String(name).slice(0, 80), String(email).toLowerCase().trim(), role, hash(String(password)), now());
+    log(req.user, "users", id, name, "created");
+    res.status(201).json({ id });
+  } catch (e) { res.status(400).json({ error: "That email is already in use" }); }
+});
+app.put("/api/users/:id", auth, admin, (req, res) => {
+  const u = db.prepare("SELECT * FROM users WHERE id = ?").get(req.params.id);
+  if (!u) return res.status(404).json({ error: "Not found" });
+  const { name, role, password, active } = req.body || {};
+  if (role && !ROLES.includes(role)) return res.status(400).json({ error: "Unknown role" });
+  if (password && String(password).length < 10) return res.status(400).json({ error: "Passwords need 10+ characters" });
+  db.prepare("UPDATE users SET name = ?, role = ?, active = ?, pass = ? WHERE id = ?").run(name || u.name, role || u.role, active === false ? 0 : 1, password ? hash(String(password)) : u.pass, u.id);
+  log(req.user, "users", u.id, name || u.name, "updated", diff({ name: u.name, role: u.role, active: !!u.active }, { name: name || u.name, role: role || u.role, active: active !== false }).concat(password ? [{ f: "password", from: "", to: "reset" }] : []));
+  res.json({ ok: true });
+});
+
+// Optional one-off import of a JSON backup copied from the hub's Studio tools page (admin only)
+app.post("/api/import", auth, admin, express.json({ limit: "5mb" }), (req, res) => {
+  let n = 0;
+  for (const col of COLS) for (const d of (req.body?.[col] || [])) {
+    const id = String(d.id || uid()), body = clean(d), t = d.updatedAt || now();
+    db.prepare("INSERT OR REPLACE INTO docs (col,id,data,created_at,created_by,updated_at,updated_by) VALUES (?,?,?,?,?,?,?)").run(col, id, JSON.stringify(body), d.createdAt || t, req.user.id, t, req.user.id);
+    n++;
+  }
+  log(req.user, "import", "import", "Backup import", "created", [], `${n} records`);
+  res.json({ imported: n });
+});
+
+app.use(express.static(path.join(__dirname, "public"), { extensions: ["html"], maxAge: "1h" }));
+app.use((req, res) => res.status(404).sendFile(path.join(__dirname, "public", "index.html")));
+
+app.listen(PORT, () => console.log(`Hub running on port ${PORT}`));
