@@ -1192,7 +1192,7 @@ function mailCopy(v) {
 }
 
 /* Email signature (the Nordic Signature Studio, part of the hub) */
-V.speakers = () => `<div class="spread" style="margin-bottom:14px">${title("Event", "speakers", "The practitioners and experts who present at our education events. Select a speaker to read their full bio.")}<a class="btn ghost" href="speakers/index.html" target="_blank" rel="noopener">Open full screen ↗</a></div><iframe class="embed" src="speakers/index.html" title="Education event speakers"></iframe>`;
+V.speakers = () => `<div class="spread" style="margin-bottom:14px">${title("Event", "speakers", "The practitioners and experts who present at our education events. Select a speaker to read their full bio.")}<a class="btn ghost" href="speakers/index.html" target="_blank" rel="noopener">Open full screen ↗</a></div><iframe class="embed" src="speakers/index.html?embed=1" title="Education event speakers"></iframe>`;
 V.signature = () => { const url = safeUrl(C.links.signature);
   return `<div class="spread" style="margin-bottom:14px">${title("Email", "signature", "Fill in your details, pick your brand, and copy a ready-made signature straight into Gmail. The preview updates as you type.")}<a class="btn ghost" href="${esc(url)}" target="_blank" rel="noopener">Open full screen ↗</a></div>` +
     (ownPage(url) ? `<iframe class="embed" src="${esc(url)}" title="Email signature studio" allow="clipboard-write"></iframe>` : tool(url, "pen", "Nordic Signature Studio", "Make your email signature."));

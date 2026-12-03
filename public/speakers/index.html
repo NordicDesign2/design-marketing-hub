@@ -95,6 +95,9 @@ dialog::backdrop{background:rgb(0 40 55/.55)}
  .dhead h2{font-size:28px}
  .group h2{font-size:32px}
 }
+/* Inside the hub (?embed=1) the hub already shows the title, so drop the page's own heading */
+html.embed .top,html.embed .lockup,html.embed .intro{display:none}
+html.embed .panel{padding:16px 0}
 @media(prefers-reduced-motion:reduce){.av{transition:none}.card:hover .av{transform:none}}
 </style>
 </head>
@@ -132,6 +135,7 @@ dialog::backdrop{background:rgb(0 40 55/.55)}
 </dialog>
 
 <script>
+if(/[?&]embed=1/.test(location.search))document.documentElement.classList.add("embed");
 {
 const LIVE_URL='education.nordicvms.com/speakers#';
 const LANGS={en:'English',de:'Deutsch',ru:'Русский'};
