@@ -1200,7 +1200,9 @@ V.signature = () => { const url = safeUrl(C.links.signature);
 /* Practitioner Support page */
 V.sales = () => {
   const mine = D.requests.filter(r => r.createdBy === S.me.id || (r.requester && r.requester === S.me.name)).sort((a, b) => a.createdAt < b.createdAt ? 1 : -1);
-  return `<div class="hero"><div><h1>Need something <b>designed or printed?</b></h1><p>Send the studio a brief, find event materials, or make your email signature. You'll see the status of your requests below.</p></div><div class="ring"></div></div>
+  return `<div class="hero"><div><h1>Need something <b>designed or printed?</b></h1><p>Send the studio a brief, find event materials, or make your email signature. You'll see the status of your requests below.</p>
+    <p class="row"><button class="btn primary" id="copy-prac">Copy the Practitioner page link</button><a class="btn" href="#customers">See what practitioners see</a></p>
+    <p class="small" style="opacity:.85">Send this link to practitioners. It opens their resources page with no login.</p></div><div class="ring"></div></div>
   <div class="grid g2">
     <section class="card"><h2>Send a request</h2>${formHtml(F.requests, { requester: S.me.name !== "You" ? S.me.name : "" })}
       <div class="row" style="margin-top:14px"><button class="btn primary" id="send-req">Send to the studio</button></div>
@@ -1214,7 +1216,11 @@ V.sales = () => {
 function toPack() { return D.requests.filter(r => r.type === "Event materials" && ["Accepted", "In progress"].includes(r.status) && r.pack !== "Dispatched"); }
 /* ── Stock take: count by location, record damage, see differences, then update stock in one go ── */
 const AUDIT_CATS = ["Roll-up banners", "Backlit & large banners", "Brochures & flyers", "Clinical handouts & guides", "Posters", "Price lists", "Special offer forms", "Stands, merchandise & extras"];
-const auditItems = a => D.stock.filter(s => (!a.location || s.location === a.location) && (!a.category || (s.category || (MAT[s.code] || {}).cat) === a.category))
+/* Country of a stock location: from C.stockCountries if set, otherwise worked out from the name ("UK office" → UK, "Finland lab" → Finland) */
+const COUNTRY_WORDS = { uk: "UK", "united kingdom": "UK", england: "UK", denmark: "Denmark", finland: "Finland", germany: "Germany", portugal: "Portugal", spain: "Spain", canada: "Canada", dubai: "UAE", uae: "UAE", sweden: "Sweden", netherlands: "Netherlands" };
+const countryOf = loc => { const m = (C.stockCountries || {})[loc]; if (m) return m; const l = String(loc || "").toLowerCase(); for (const [w, c] of Object.entries(COUNTRY_WORDS)) if (new RegExp("\\b" + w + "\\b").test(l)) return c; return ""; };
+const stockCountries = () => [...new Set([...(C.stockLocations || []), ...D.stock.map(x => x.location)].map(countryOf).filter(Boolean))].sort();
+const auditItems = a => D.stock.filter(s => (!a.country || countryOf(s.location) === a.country) && (!a.location || s.location === a.location) && (!a.category || (s.category || (MAT[s.code] || {}).cat) === a.category))
   .sort((x, y) => (x.category || "").localeCompare(y.category || "") || (x.item || "").localeCompare(y.item || ""));
 const countOf = (a, s) => (D.auditcounts || []).find(c => c.id === a.id + "__" + s.id);
 const expOf = (a, s) => a.expected && s.id in a.expected ? a.expected[s.id] : s.onHand;
@@ -1235,7 +1241,8 @@ V.audit = () => {
   return title("Stock", "take", "Count what's on the shelf, note anything damaged, and the hub shows the differences before it updates the stock levels. Several people can count the same stock take at once.") +
     `<div class="stats" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr))"><span class="stat"><span class="drop">${D.stock.length}</span><span><b>Items</b>in the stock list</span></span><span class="stat"><span class="drop ${stale.length ? "t60" : "t25"}">${stale.length}</span><span><b>Not counted</b>in the last 6 months</span></span><span class="stat"><span class="drop t25">${open.length}</span><span><b>In progress</b>stock takes</span></span></div>
     <div class="grid g2"><section class="card"><h2>Start a stock take</h2>${canW() ? `<form class="form" data-auditnew>
-      <label>Location<select name="location"><option value="">Everywhere</option>${opts(C.stockLocations, "")}</select></label>
+      <label>Country<select name="country"><option value="">All countries</option>${opts(stockCountries(), "")}</select></label>
+      <label>Location<select name="location"><option value="">Everywhere in that country</option>${opts(C.stockLocations, "")}</select></label>
       <label>Type<select name="category"><option value="">Everything</option>${opts(AUDIT_CATS, "")}</select></label>
       <label class="full">Name<input name="name" placeholder="UK office stock take, ${esc(new Date().toLocaleDateString("en-GB", { month: "long", year: "numeric" }))}"></label>
       <button class="btn primary">Start counting</button></form>` : `<p class="muted">You can view stock takes but not start one.</p>`}</section>
@@ -1653,7 +1660,8 @@ function render() {
   const v = allowed(state.view) ? state.view : (ROLE_VIEWS[role()] || ["customers"])[0];
   state.view = v;
   renderNav();
-  const crumbs = { home: "Overview", events: "Events", materials: "Materials", jobs: "Design jobs", social: "Social media", requests: "Requests", print: "Print", stock: "Stock", audit: "Stock take", translations: "Translations", instructions: "Test kit instructions", translator: "Your translations", tws: "Translation", activity: "Activity", tools: "Links", signature: "Email signature", sales: "Practitioner Support", warehouse: "Warehouse", customers: "Practitioner resources", people: "People" };
+  { const sb = $("#search"); if (sb) sb.hidden = role() === "customer"; }
+  const crumbs = { home: "Overview", events: "Events", materials: "Materials catalogue", jobs: "Design jobs", social: "Social media", requests: "Requests", print: "Print", stock: "Materials catalogue", audit: "Stock take", translations: "Translations", instructions: "Test kit instructions", translator: "Your translations", tws: "Translation", activity: "Activity", tools: "Links", signature: "Email signature", sales: "Practitioner Support", warehouse: "Warehouse", customers: "Practitioner resources", people: "People" };
   $("#crumbs").textContent = `${C.org} · ${crumbs[v]}`;
   const scrollY = window.scrollY, focusId = document.activeElement && document.activeElement.id;
   if (!S.loaded && S.mode !== "api") { $("#view").innerHTML = `<p class="muted">${S.slow ? "The hub's data can't be reached yet. It will appear when the connection returns." : "Loading…"}</p>`; return; }
@@ -1782,6 +1790,7 @@ document.addEventListener("click", async e => {
     toast("Sent to the studio"); mailCopy(vals); return; }
   if (t.id === "restore") { const txt = (document.getElementById("restore-text") || {}).value || ""; let body; try { body = JSON.parse(txt); } catch (err) { toast("That doesn't look like a backup. Copy it again and paste the whole thing."); return; }
     t.disabled = true; try { const r = await fetch("/api/import", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || "failed"); toast(`Brought in ${j.imported} items`); setTimeout(() => location.reload(), 1200); } catch (err) { toast("Couldn't bring it in: " + (err.message || "try again")); t.disabled = false; } return; }
+  if (t.id === "copy-prac") { const link = location.origin + location.pathname + "#customers"; try { await navigator.clipboard.writeText(link); toast("Link copied: " + link); } catch (err) { prompt("Copy this link:", link); } return; }
   if (t.id === "backup") { try { await navigator.clipboard.writeText(S.exportAll()); toast("Backup copied"); } catch (err) { toast("Copy was blocked by the browser"); } return; }
   if (t.id === "menu-btn") { $("#side").classList.toggle("open"); return; }
   if (t.id === "signout") { S.logout(); return; }
@@ -1812,11 +1821,12 @@ document.addEventListener("submit", async e => {
   if (la) { e.preventDefault(); const v = { title: la.querySelector('[name="title"]').value.trim(), url: la.querySelector('[name="url"]').value.trim(), note: la.querySelector('[name="note"]').value.trim() }; if (!v.title || !safeUrl(v.url)) { toast("Add a name and a full link starting https://"); return; }
     await guard(S.save("links", v, "Added link " + v.title), "Link added"); return; }
   const an = e.target.closest("[data-auditnew]");
-  if (an) { e.preventDefault(); const loc = an.querySelector('[name="location"]').value, cat = an.querySelector('[name="category"]').value;
-    const name = an.querySelector('[name="name"]').value.trim() || `${loc || "All locations"}${cat ? " · " + cat : ""}, ${new Date().toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}`;
-    const id = "au" + Date.now().toString(36); const a0 = { id, location: loc, category: cat };
+  if (an) { e.preventDefault(); const loc = an.querySelector('[name="location"]').value, cat = an.querySelector('[name="category"]').value, country = an.querySelector('[name="country"]').value;
+    if (country && loc && countryOf(loc) && countryOf(loc) !== country) { toast(`${loc} isn't in ${country}. Pick a location in ${country}, or "Everywhere".`); return; }
+    const name = an.querySelector('[name="name"]').value.trim() || `${loc || country || "All locations"}${cat ? " · " + cat : ""}, ${new Date().toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}`;
+    const id = "au" + Date.now().toString(36); const a0 = { id, country, location: loc, category: cat };
     const expected = {}; auditItems(a0).forEach(x => expected[x.id] = x.onHand ?? "");
-    await guard(S.save("audits", { id, name, location: loc, category: cat, status: "In progress", startedBy: S.me.name, expected }, "Started stock take " + name), "Stock take started");
+    await guard(S.save("audits", { id, name, country, location: loc, category: cat, status: "In progress", startedBy: S.me.name, expected }, "Started stock take " + name), "Stock take started");
     state.auditId = id; render(); return; }
   const rc = e.target.closest("[data-reservecode]");
   if (rc) { e.preventDefault(); const pre = rc.querySelector('[name="pre"]').value, name = rc.querySelector('[name="name"]').value.trim(); if (!name) return; const id = nextCode(pre);
