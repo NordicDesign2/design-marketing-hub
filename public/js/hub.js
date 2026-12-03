@@ -1537,11 +1537,11 @@ let people = null;
 V.people = () => {
   if (!people) fetch("/api/users", { credentials: "same-origin" }).then(r => r.json()).then(r => { people = r.users || []; render(); }).catch(() => { people = []; render(); });
   return title("People", "and passwords", "Who can sign in, and what they see. Design team sees everything; sales sees the sales portal; warehouse sees packing and stock. Practitioners need no login.") +
-    `<div class="grid g2"><section><div class="list">${(people || []).map(u => `<div class="item" style="cursor:default"><span class="who">${esc(initials(u.name))}</span><div><div class="t">${esc(u.name)}</div><div class="s">${esc(u.email)} · ${esc(u.role)}${u.active === false ? " · disabled" : ""}</div></div>
+    `<div class="grid g2"><section><div class="list">${(people || []).map(u => `<div class="item" style="cursor:default"><span class="who">${esc(initials(u.name))}</span><div><div class="t">${esc(u.name)}</div><div class="s">${esc(u.email)} · ${esc(u.role)}${u.active === false ? " · disabled" : ""}${u.pending ? ` · <span class="chip warn">hasn't set a password yet</span>` : ""}</div></div>
       <button class="btn" data-user="${esc(u.id)}">Edit</button></div>`).join("") || `<p class="muted">Loading…</p>`}</div></section>
       <section class="card tint"><h2>Add someone</h2><form class="form" id="user-form">
         <label class="full">Name<input name="name" type="text" required></label><label class="full">Email<input name="email" type="email" required></label>
-        <label>Role<select name="role">${opts(["design", "marketing", "sales", "warehouse", "translator", "admin"], "design")}</select></label><label>Temporary password<input name="password" type="text" minlength="10" required></label>
+        <label>Role<select name="role">${opts(["design", "marketing", "sales", "warehouse", "translator", "admin"], "design")}</select></label><label>Password <small class="muted">(optional)</small><input name="password" type="text" minlength="10" placeholder="Leave blank: they choose their own"></label>
         <div class="full"><button class="btn primary">Add person</button></div></form></section></div>`;
 };
 
@@ -1582,6 +1582,35 @@ function openImport(col) {
     };
     return null;
   });
+}
+
+/* ── Set-your-own-password links ─────────────────── */
+function showInvite(name, email, token) {
+  const link = location.origin + location.pathname + "#invite=" + token;
+  const first = String(name || "").split(" ")[0];
+  const mail = `mailto:${encodeURIComponent(email)}?subject=${encodeURIComponent("Your login for the " + C.title)}&body=${encodeURIComponent(`Hi ${first},\n\nYou now have access to the ${C.title}. Open this link to choose your password (it works once and lasts 14 days):\n\n${link}\n\nAfter that, sign in at ${location.origin} with ${email} and your password.\n\nThanks`)}`;
+  openDrawer("Link for " + name, `<p>Send ${esc(first)} this link. They open it, choose their own password and they're in. It works once and lasts 14 days. Only someone with this link can set the password, so send it to ${esc(email)} only.</p>
+    <p><input id="invite-link" type="text" readonly value="${esc(link)}" style="width:100%"></p>
+    <div class="row"><button class="btn primary" id="copy-invite">Copy link</button><a class="btn" href="${esc(mail)}">Open an email to ${esc(first)}</a></div>`, body => {
+    body.querySelector("#copy-invite").onclick = async () => { try { await navigator.clipboard.writeText(link); toast("Link copied"); } catch (e) { body.querySelector("#invite-link").select(); toast("Select the link and copy it"); } };
+    return null; });
+}
+async function showSetPassword(token) {
+  const L = $("#login"); L.hidden = false;
+  const r = await fetch("/api/invite/" + encodeURIComponent(token)).catch(() => null); const j = r ? await r.json().catch(() => ({})) : {};
+  if (!r || !r.ok) { L.innerHTML = `<div class="box"><img src="img/nordic-group.svg" alt="Nordic Group"><h1>Link not working</h1><p>${esc(j.error || "This link has expired or been used.")} Ask Gabby for a new one, or sign in if you've already set your password.</p><button class="btn primary" id="go-login">Sign in</button></div>`;
+    L.querySelector("#go-login").onclick = () => { history.replaceState(null, "", location.pathname); showLogin(); }; return; }
+  L.innerHTML = `<form class="box" id="setpw-form"><img src="img/nordic-group.svg" alt="Nordic Group"><div class="title" style="margin:0"><h1>Welcome, ${esc(j.name.split(" ")[0])}</h1><p>Choose a password for ${esc(j.email)}. You'll use it with your email to sign in from now on.</p></div>
+    <input type="email" name="username" value="${esc(j.email)}" autocomplete="username" hidden>
+    <label>New password (10+ characters)<input name="password" type="password" minlength="10" autocomplete="new-password" required></label>
+    <label>Type it again<input name="again" type="password" minlength="10" autocomplete="new-password" required></label>
+    <p class="small" id="setpw-err" style="color:var(--red)" hidden></p><button class="btn primary">Set password and go in</button></form>`;
+  L.querySelector("#setpw-form").onsubmit = async e => { e.preventDefault(); const f = e.target, err = L.querySelector("#setpw-err");
+    if (f.password.value !== f.again.value) { err.hidden = false; err.textContent = "The two passwords don't match."; return; }
+    const r2 = await fetch("/api/invite", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token, password: f.password.value }) });
+    const j2 = await r2.json().catch(() => ({}));
+    if (!r2.ok) { err.hidden = false; err.textContent = j2.error || "Couldn't set it. Try again."; return; }
+    location.replace(location.pathname); };
 }
 
 /* ── Login (Railway) ─────────────────────────────── */
@@ -1795,7 +1824,8 @@ document.addEventListener("submit", async e => {
     await guard(S.save("tasks", { title: v, section: q.dataset.quick, status: "To do", priority: q.dataset.quick === "Priorities" ? "High" : "Normal" }), "Added"); return; }
   if (e.target.id === "user-form") { e.preventDefault(); const g = k => e.target.querySelector(`[name="${k}"]`).value;
     const r = await fetch("/api/users", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: g("name"), email: g("email"), role: g("role"), password: g("password") }) });
-    if (r.ok) { toast("Added. Send them their password privately."); people = null; render(); } else toast((await r.json()).error || "Couldn't add"); }
+    const j = await r.json().catch(() => ({}));
+    if (r.ok) { people = null; render(); if (j.token) showInvite(g("name"), g("email"), j.token); else toast("Added. Send them their password privately."); } else toast(j.error || "Couldn't add"); }
 });
 document.addEventListener("input", e => { const nb = e.target.closest("[data-naming]"); if (!nb) return; const m = MAT[nb.dataset.naming]; if (!m) return;
   const base = fileBase(m, nb.querySelector('[name="ver"]').value, nb.querySelector('[name="mmyy"]').value.replace(/\D/g, "").slice(0, 4));
@@ -1855,7 +1885,9 @@ function openUser(u) {
     <label>Role<select name="role">${opts(["design", "marketing", "sales", "warehouse", "translator", "admin"], u.role)}</select></label>
     <label>New password<input name="password" type="text" minlength="10" placeholder="Leave blank to keep"></label>
     <label class="full" style="flex-direction:row;gap:8px;align-items:center"><input type="checkbox" name="active"${u.active !== false ? " checked" : ""} style="width:20px;height:20px"> Can sign in</label>
-    <div class="full"><button class="btn primary">Save</button></div></form>`, body => {
+    <div class="full row"><button class="btn primary">Save</button><button type="button" class="btn" id="new-invite">${u.pending ? "Get their set-password link again" : "Send a link to choose a new password"}</button></div></form>`, body => {
+    body.querySelector("#new-invite").onclick = async () => { const r = await fetch("/api/users/" + encodeURIComponent(u.id) + "/invite", { method: "POST", credentials: "same-origin" }); const j = await r.json().catch(() => ({}));
+      if (r.ok) showInvite(u.name, u.email, j.token); else toast(j.error || "Couldn't make a link"); };
     body.querySelector("#edit-user").onsubmit = async e => { e.preventDefault(); const q = k => e.target.querySelector(`[name="${k}"]`); const f = { name: q("name"), role: q("role"), password: q("password"), active: q("active") };
       const r = await fetch("/api/users/" + encodeURIComponent(u.id), { method: "PUT", credentials: "same-origin", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name: f.name.value, role: f.role.value, password: f.password.value || undefined, active: f.active.checked }) });
@@ -1872,6 +1904,8 @@ const modeEl = $("#mode");
   const mode = await S.init(C.backend || "auto");
   modeEl.textContent = { artifact: "Shared · signed changes", api: "Live", local: "Demo · this browser only" }[mode];
   modeEl.classList.toggle("demo", mode === "local");
+  const inv = location.hash.match(/^#invite=([\w-]+)/);
+  if (mode === "api" && inv) { showSetPassword(inv[1]); return; }
   if (mode === "api" && S.needLogin && location.hash !== "#customers") showLogin();
   if (mode === "api" && !S.needLogin) state.view = location.hash.slice(1) || (ROLE_VIEWS[role()] || ["home"])[0];
   route();

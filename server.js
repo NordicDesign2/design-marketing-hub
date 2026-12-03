@@ -39,6 +39,21 @@ const ROLES = ["admin", "design", "marketing", "team", "sales", "warehouse", "tr
 const uid = () => Date.now().toString(36) + crypto.randomBytes(4).toString("hex");
 const now = () => new Date().toISOString();
 
+// Set-your-own-password links (added later, so add the columns if missing)
+for (const c of ["invite_hash TEXT", "invite_expires TEXT"]) { try { db.exec("ALTER TABLE users ADD COLUMN " + c); } catch (e) {} }
+const INVITE_DAYS = 14;
+const sha = t => crypto.createHash("sha256").update(String(t)).digest("hex");
+function newInvite(userId) {
+  const token = crypto.randomBytes(24).toString("base64url");
+  db.prepare("UPDATE users SET invite_hash = ?, invite_expires = ? WHERE id = ?").run(sha(token), new Date(Date.now() + INVITE_DAYS * 864e5).toISOString(), userId);
+  return token;
+}
+const inviteUser = token => {
+  if (!token || String(token).length < 20) return null;
+  const u = db.prepare("SELECT * FROM users WHERE invite_hash = ?").get(sha(token));
+  return u && u.active && u.invite_expires > now() ? u : null;
+};
+
 /* ── Passwords (scrypt, no native modules) ────────── */
 function hash(pw) { const salt = crypto.randomBytes(16); return "s1$" + salt.toString("hex") + "$" + crypto.scryptSync(pw, salt, 64).toString("hex"); }
 function verify(pw, stored) {
@@ -239,15 +254,17 @@ app.get("/api/public/resources", (req, res) => {
 });
 
 // People
-app.get("/api/users", auth, admin, (req, res) => res.json({ users: db.prepare("SELECT id,name,email,role,active FROM users ORDER BY name").all().map(u => ({ ...u, active: !!u.active })) }));
+app.get("/api/users", auth, admin, (req, res) => res.json({ users: db.prepare("SELECT id,name,email,role,active,pass FROM users ORDER BY name").all().map(({ pass, ...u }) => ({ ...u, active: !!u.active, pending: !pass })) }));
 app.post("/api/users", auth, admin, (req, res) => {
   const { name, email, role, password } = req.body || {};
-  if (!name || !email || !ROLES.includes(role) || String(password || "").length < 10) return res.status(400).json({ error: "Name, email, role and a password of 10+ characters are needed" });
+  if (!name || !email || !ROLES.includes(role)) return res.status(400).json({ error: "Name, email and role are needed" });
+  if (password && String(password).length < 10) return res.status(400).json({ error: "Passwords need 10+ characters, or leave it blank to send a link" });
   try {
     const id = uid();
-    db.prepare("INSERT INTO users (id,name,email,role,pass,active,created_at) VALUES (?,?,?,?,?,1,?)").run(id, String(name).slice(0, 80), String(email).toLowerCase().trim(), role, hash(String(password)), now());
-    log(req.user, "users", id, name, "created");
-    res.status(201).json({ id });
+    db.prepare("INSERT INTO users (id,name,email,role,pass,active,created_at) VALUES (?,?,?,?,?,1,?)").run(id, String(name).slice(0, 80), String(email).toLowerCase().trim(), role, password ? hash(String(password)) : "", now());
+    const token = password ? "" : newInvite(id);
+    log(req.user, "users", id, name, "created", [], token ? "Sent a set-your-password link" : "");
+    res.status(201).json({ id, token });
   } catch (e) { res.status(400).json({ error: "That email is already in use" }); }
 });
 app.put("/api/users/:id", auth, admin, (req, res) => {
@@ -259,6 +276,30 @@ app.put("/api/users/:id", auth, admin, (req, res) => {
   db.prepare("UPDATE users SET name = ?, role = ?, active = ?, pass = ? WHERE id = ?").run(name || u.name, role || u.role, active === false ? 0 : 1, password ? hash(String(password)) : u.pass, u.id);
   log(req.user, "users", u.id, name || u.name, "updated", diff({ name: u.name, role: u.role, active: !!u.active }, { name: name || u.name, role: role || u.role, active: active !== false }).concat(password ? [{ f: "password", from: "", to: "reset" }] : []));
   res.json({ ok: true });
+});
+
+// A new set-your-password link (first time, or if they forget their password)
+app.post("/api/users/:id/invite", auth, admin, (req, res) => {
+  const u = db.prepare("SELECT * FROM users WHERE id = ?").get(req.params.id);
+  if (!u) return res.status(404).json({ error: "Not found" });
+  const token = newInvite(u.id);
+  log(req.user, "users", u.id, u.name, "updated", [], "Made a new set-your-password link");
+  res.json({ token, days: INVITE_DAYS });
+});
+app.get("/api/invite/:token", (req, res) => {
+  const u = inviteUser(req.params.token);
+  if (!u) return res.status(404).json({ error: "This link has expired or been used. Ask for a new one." });
+  res.json({ name: u.name, email: u.email });
+});
+app.post("/api/invite", (req, res) => {
+  const { token, password } = req.body || {};
+  const u = inviteUser(token);
+  if (!u) return res.status(404).json({ error: "This link has expired or been used. Ask for a new one." });
+  if (String(password || "").length < 10) return res.status(400).json({ error: "Choose a password of 10 or more characters" });
+  db.prepare("UPDATE users SET pass = ?, invite_hash = NULL, invite_expires = NULL WHERE id = ?").run(hash(String(password)), u.id);
+  log(u, "users", u.id, u.name, "updated", [{ f: "password", from: "", to: "set by them" }]);
+  setSession(res, u.id);
+  res.json({ user: { id: u.id, name: u.name, role: u.role } });
 });
 
 // Optional one-off import of a JSON backup copied from the hub's Studio tools page (admin only)
