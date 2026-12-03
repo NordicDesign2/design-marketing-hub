@@ -27,11 +27,11 @@ async function guard(p, ok) { try { await p; if (ok) toast(ok); } catch (e) { if
 
 /* ── Who can see what ────────────────────────────── */
 const ROLE_VIEWS = {
-  team: ["home", "events", "materials", "jobs", "social", "requests", "print", "stock", "audit", "translations", "tws", "activity", "tools", "signature", "instructions", "sales", "warehouse", "translator", "customers"],
-  admin: ["home", "events", "materials", "jobs", "social", "requests", "print", "stock", "audit", "translations", "tws", "activity", "tools", "signature", "instructions", "sales", "warehouse", "translator", "customers", "people"],
-  sales: ["sales", "events", "materials", "translations", "customers", "instructions", "signature"],
-  translator: ["translator", "tws", "events", "materials", "customers", "instructions", "signature"],
-  warehouse: ["warehouse", "materials", "stock", "audit"], customer: ["customers", "instructions"],
+  team: ["home", "events", "materials", "jobs", "social", "requests", "print", "stock", "audit", "translations", "tws", "activity", "tools", "signature", "instructions", "sales", "warehouse", "translator", "customers", "speakers"],
+  admin: ["home", "events", "materials", "jobs", "social", "requests", "print", "stock", "audit", "translations", "tws", "activity", "tools", "signature", "instructions", "sales", "warehouse", "translator", "customers", "people", "speakers"],
+  sales: ["sales", "events", "materials", "translations", "customers", "instructions", "speakers", "signature"],
+  translator: ["translator", "tws", "events", "materials", "customers", "instructions", "speakers", "signature"],
+  warehouse: ["warehouse", "materials", "stock", "audit", "speakers", "signature"], customer: ["customers", "instructions", "speakers"],
 };
 const role = () => { const r = S.mode === "api" ? (S.needLogin ? "customer" : S.me.role) : state.as; return r === "design" || r === "marketing" ? "team" : r; };
 const allowed = v => (ROLE_VIEWS[role()] || ROLE_VIEWS.customer).includes(v);
@@ -45,7 +45,7 @@ const NAV = [
   ["Your page", [["sales", "Practitioner Support"], ["warehouse", "Packing and dispatch"], ["translator", "Your translations"]], "own"],
   ["Work", [["requests", "Requests"], ["jobs", "Design jobs"], ["social", "Social media"], ["translations", "Translations"]]],
   ["Events & materials", [["events", "Events"], ["materials", "Materials catalogue"], ["print", "Print"]]],
-  ["Resources", [["customers", "Materials to download"], ["instructions", "Test kit instructions"], ["signature", "Email signature"], ["tools", "Links"]], "res"],
+  ["Resources", [["customers", "Materials to download"], ["instructions", "Test kit instructions"], ["speakers", "Event speakers"], ["signature", "Email signature"], ["tools", "Links"]], "res"],
   ["Team views", [["sales", "Practitioner Support"], ["warehouse", "Warehouse"], ["customers", "Practitioners"], ["translator", "Translators"]], "team"],
   ["Admin", [["people", "People and passwords"]]],
 ];
@@ -1192,6 +1192,7 @@ function mailCopy(v) {
 }
 
 /* Email signature (the Nordic Signature Studio, part of the hub) */
+V.speakers = () => `<div class="spread" style="margin-bottom:14px">${title("Event", "speakers", "The practitioners and experts who present at our education events. Select a speaker to read their full bio.")}<a class="btn ghost" href="speakers/index.html" target="_blank" rel="noopener">Open full screen ↗</a></div><iframe class="embed" src="speakers/index.html" title="Education event speakers"></iframe>`;
 V.signature = () => { const url = safeUrl(C.links.signature);
   return `<div class="spread" style="margin-bottom:14px">${title("Email", "signature", "Fill in your details, pick your brand, and copy a ready-made signature straight into Gmail. The preview updates as you type.")}<a class="btn ghost" href="${esc(url)}" target="_blank" rel="noopener">Open full screen ↗</a></div>` +
     (ownPage(url) ? `<iframe class="embed" src="${esc(url)}" title="Email signature studio" allow="clipboard-write"></iframe>` : tool(url, "pen", "Nordic Signature Studio", "Make your email signature."));
@@ -1661,7 +1662,7 @@ function render() {
   state.view = v;
   renderNav();
   { const sb = $("#search"); if (sb) sb.hidden = role() === "customer"; }
-  const crumbs = { home: "Overview", events: "Events", materials: "Materials catalogue", jobs: "Design jobs", social: "Social media", requests: "Requests", print: "Print", stock: "Materials catalogue", audit: "Stock take", translations: "Translations", instructions: "Test kit instructions", translator: "Your translations", tws: "Translation", activity: "Activity", tools: "Links", signature: "Email signature", sales: "Practitioner Support", warehouse: "Warehouse", customers: "Practitioner resources", people: "People" };
+  const crumbs = { home: "Overview", events: "Events", materials: "Materials catalogue", speakers: "Event speakers", jobs: "Design jobs", social: "Social media", requests: "Requests", print: "Print", stock: "Materials catalogue", audit: "Stock take", translations: "Translations", instructions: "Test kit instructions", translator: "Your translations", tws: "Translation", activity: "Activity", tools: "Links", signature: "Email signature", sales: "Practitioner Support", warehouse: "Warehouse", customers: "Practitioner resources", people: "People" };
   $("#crumbs").textContent = `${C.org} · ${crumbs[v]}`;
   const scrollY = window.scrollY, focusId = document.activeElement && document.activeElement.id;
   if (!S.loaded && S.mode !== "api") { $("#view").innerHTML = `<p class="muted">${S.slow ? "The hub's data can't be reached yet. It will appear when the connection returns." : "Loading…"}</p>`; return; }
@@ -1939,7 +1940,7 @@ const modeEl = $("#mode");
   modeEl.classList.toggle("demo", mode === "local");
   const inv = location.hash.match(/^#invite=([\w-]+)/);
   if (mode === "api" && inv) { showSetPassword(inv[1]); return; }
-  if (mode === "api" && S.needLogin && location.hash !== "#customers") showLogin();
+  if (mode === "api" && S.needLogin && !ROLE_VIEWS.customer.includes(location.hash.slice(1))) showLogin();
   if (mode === "api" && !S.needLogin) state.view = location.hash.slice(1) || (ROLE_VIEWS[role()] || ["home"])[0];
   route();
 })();
