@@ -467,3 +467,5 @@ table.ti-table td{padding:5px 12px;line-height:1.35}table.ti-table .btn.small{pa
 .nav-sec .nav-link:hover{background:color-mix(in srgb,var(--g) 12%,transparent)}
 .nav-sec .nav-link.on{background:color-mix(in srgb,var(--g) 18%,#fff);color:color-mix(in srgb,var(--g) 75%,#000)}
 .nav-sec .nav-link.on .dot{background:var(--g)}
+button.stat{border:0;background:none;font:inherit;text-align:left;cursor:pointer;width:100%}
+.mat .tags i.stockn{background:color-mix(in srgb,var(--accent) 12%,#fff);color:var(--ink)}

@@ -29,16 +29,22 @@ async function guard(p, ok) { try { await p; if (ok) toast(ok); } catch (e) { if
 const ROLE_VIEWS = {
   team: ["home", "events", "materials", "jobs", "social", "requests", "print", "stock", "audit", "translations", "tws", "activity", "tools", "signature", "instructions", "sales", "warehouse", "translator", "customers"],
   admin: ["home", "events", "materials", "jobs", "social", "requests", "print", "stock", "audit", "translations", "tws", "activity", "tools", "signature", "instructions", "sales", "warehouse", "translator", "customers", "people"],
-  sales: ["sales", "events", "materials", "instructions", "signature", "customers"], warehouse: ["warehouse", "stock", "audit", "instructions", "events", "materials", "signature", "customers"], translator: ["translator", "tws", "instructions"], customer: ["customers", "instructions"],
+  sales: ["sales", "events", "materials", "translations", "customers", "instructions", "signature"],
+  translator: ["translator", "tws", "events", "materials", "customers", "instructions", "signature"],
+  warehouse: ["warehouse", "materials", "stock", "audit"], customer: ["customers", "instructions"],
 };
 const role = () => { const r = S.mode === "api" ? (S.needLogin ? "customer" : S.me.role) : state.as; return r === "design" || r === "marketing" ? "team" : r; };
 const allowed = v => (ROLE_VIEWS[role()] || ROLE_VIEWS.customer).includes(v);
+const isTeam = () => ["team", "admin"].includes(role());
+// Who may change things on the current page. The server checks too; this just hides buttons people can't use.
+const canW = () => S.canWrite && (isTeam() || ["audit", "warehouse", "translator", "tws", "sales"].includes(state.view));
+const ROLE_LABEL = { admin: "Admin (everything + people)", design: "Design", marketing: "Marketing", sales: "Practitioner Support", warehouse: "Warehouse", translator: "Translator", team: "Design" };
 
 const NAV = [
   ["", [["home", "Overview"]]],
-  ["Your page", [["sales", "Practitioner Support"], ["warehouse", "Warehouse"], ["translator", "Your translations"]], "own"],
+  ["Your page", [["sales", "Practitioner Support"], ["warehouse", "Packing and dispatch"], ["translator", "Your translations"]], "own"],
   ["Work", [["requests", "Requests"], ["jobs", "Design jobs"], ["social", "Social media"], ["translations", "Translations"]]],
-  ["Events & materials", [["events", "Events"], ["materials", "Materials"], ["print", "Print"], ["stock", "Stock"]]],
+  ["Events & materials", [["events", "Events"], ["materials", "Materials catalogue"], ["print", "Print"]]],
   ["Resources", [["customers", "Materials to download"], ["instructions", "Test kit instructions"], ["signature", "Email signature"], ["tools", "Links"]], "res"],
   ["Team views", [["sales", "Practitioner Support"], ["warehouse", "Warehouse"], ["customers", "Practitioners"], ["translator", "Translators"]], "team"],
   ["Admin", [["people", "People and passwords"]]],
@@ -63,19 +69,19 @@ function renderNav() {
   const isTeam = ["team", "admin"].includes(role());
   $("#nav").innerHTML = NAV.map(([g, items, kind]) => {
     if (kind === "team" && !isTeam) return ""; if (kind === "own" && isTeam) return "";
-    const vis = items.filter(([v]) => allowed(v) && !(kind === "res" && v === "customers" && role() !== "customer"));
+    const vis = items.filter(([v]) => allowed(v) && !(kind === "res" && v === "customers" && isTeam));
     if (!vis.length) return "";
     const NH = { "Your page": "#0078c0", Work: "#00a8a8", "Events & materials": "#e87030", Resources: "#209848", "Team views": "#702868", Admin: "#d02058" };
     return `<div class="nav-sec${g ? "" : " nav-top"}" style="--g:${NH[g] || "var(--accent)"}">` + (g ? `<div class="nav-group">${esc(g)}</div>` : "") + vis.map(([v, label]) => {
       const [n, hot] = counts(v);
       const tip = n ? (COUNT_TIPS[v] || "").replace("{n}", n) + (hot && HOT_TIPS[v] ? " " + HOT_TIPS[v] : "") : "";
-      return `<a class="nav-link${state.view === v || ({ audit: "stock", tws: role() === "translator" ? "translator" : "translations" })[state.view] === v ? " on" : ""}" href="#${v}"${tip ? ` title="${esc(tip)}"` : ""}><span class="dot"></span>${esc(label)}${n ? `<span class="count${hot ? " hot" : ""}" aria-label="${esc(tip)}">${n}</span>` : ""}</a>`;
+      return `<a class="nav-link${state.view === v || ({ audit: "materials", stock: "materials", tws: role() === "translator" ? "translator" : "translations" })[state.view] === v ? " on" : ""}" href="#${v}"${tip ? ` title="${esc(tip)}"` : ""}><span class="dot"></span>${esc(label)}${n ? `<span class="count${hot ? " hot" : ""}" aria-label="${esc(tip)}">${n}</span>` : ""}</a>`;
     }).join("") + `</div>`;
   }).join("");
   const me = $("#me");
   if (S.mode === "api") {
     me.innerHTML = S.needLogin ? `<button class="btn" id="signin">Team sign in</button>`
-      : `Signed in as <b>${esc(S.me.name)}</b><br><span class="muted">${esc(S.me.role)}</span><br><button class="btn ghost" id="signout" style="padding-left:0">Sign out</button>`;
+      : `Signed in as <b>${esc(S.me.name)}</b><br><span class="muted">${esc(({ admin: "Admin", sales: "Practitioner Support" })[S.me.role] || ROLE_LABEL[S.me.role] || S.me.role)}</span><br><button class="btn ghost" id="signout" style="padding-left:0">Sign out</button>`;
   } else {
     me.innerHTML = (S.mode === "local"
       ? `Working as <select id="who" aria-label="Your name">${opts(C.team, S.me.name)}</select>`
@@ -304,13 +310,13 @@ function openRecord(col, rec, extras = "", preset = null) {
     <div data-pane="d">${rec && designTool(o.link) ? `<div class="art">${S.mode === "api" ? artEmbed(o.link) : ""}<div class="row">${openArt(o.link)}<span class="small muted">Artwork is in ${esc(designTool(o.link))}</span></div></div>` : ""}${formHtml(fields, view)}
       ${extras}
       <div class="row" style="margin-top:18px">
-        ${S.canWrite ? `<button class="btn primary" id="rec-save">${rec ? "Save changes" : "Add"}</button>` : `<span class="muted small">You can view but not change this.</span>`}
-        ${rec && S.canWrite && isHubAdmin() ? `<button class="btn ghost danger" id="rec-del" style="margin-left:auto">Delete</button>` : ""}
+        ${canW() ? `<button class="btn primary" id="rec-save">${rec ? "Save changes" : "Add"}</button>` : `<span class="muted small">You can view but not change this.</span>`}
+        ${rec && canW() && isHubAdmin() ? `<button class="btn ghost danger" id="rec-del" style="margin-left:auto">Delete</button>` : ""}
       </div>
       ${rec && o.updatedBy ? `<p class="signed">${o.createdBy ? `Added by ${esc(S.name(o.createdBy))}${o.createdAt ? " · " + ago(o.createdAt) : ""} — ` : ""}last change by ${esc(S.name(o.updatedBy))} · ${ago(o.updatedAt)}</p>` : rec ? `<p class="signed">Imported from the Event Materials catalogue.</p>` : ""}
     </div>
     <div data-pane="h" hidden>
-      ${S.canWrite ? `<form class="quick" id="note-form"><input type="text" name="t" placeholder="Add a note (signed with your name)" aria-label="Add a note"><button class="btn">Add</button></form>` : ""}
+      ${canW() ? `<form class="quick" id="note-form"><input type="text" name="t" placeholder="Add a note (signed with your name)" aria-label="Add a note"><button class="btn">Add</button></form>` : ""}
       <div class="feed" id="hist"><p class="muted">Loading history…</p></div>
     </div>`;
   openDrawer(rec ? (o.title || o.item || COL_NAME[col]) : "New " + COL_NAME[col].toLowerCase(), html, body => {
@@ -474,7 +480,7 @@ O.social = p => {
     `<div class="stats">${statLink(next.length, "Next 14 days", "posts planned", "social")}${statLink(ideas.length, "Ideas", "to brief", "social", "t25")}${statLink(waitingMake.length, "Being made", "with " + (byFocus("maker") || "the maker"), "social", "t60")}${statLink(waitingSign.length, "Sign-off", "with " + (byFocus("approver") || "the approver"), "social", waitingSign.length ? "hot" : "t25")}${statLink(postedMonth.length, "Posted", "this month", "social", "t60")}</div>
     <div class="grid g2"><section><h2>Coming up</h2>${listOr(next, x => postItem(x), "Nothing planned for the next two weeks.")}
       <h2 style="margin-top:28px">Ideas to brief</h2>${listOr(ideas, x => postItem(x), "No ideas waiting.")}
-      ${S.canWrite ? `<form class="quick" data-quick-social style="margin-top:10px"><input type="text" name="t" placeholder="Add a post idea…" aria-label="Add a post idea"><button class="btn">Add</button></form>` : ""}</section>
+      ${canW() ? `<form class="quick" data-quick-social style="margin-top:10px"><input type="text" name="t" placeholder="Add a post idea…" aria-label="Add a post idea"><button class="btn">Add</button></form>` : ""}</section>
       <section><h2>In progress, later on</h2>${listOr([...waitingMake, ...waitingSign].filter(x => !next.includes(x)), x => postItem(x), "Everything in progress is in Coming up.")}
       <h2 style="margin-top:28px">Latest on social</h2>${feed(8, a => a.entity === "social")}
       ${digitalReqs.length ? `<h2 style="margin-top:28px">Digital requests from sales</h2><div class="list">${digitalReqs.map(r => `<div class="item" data-open="requests:${esc(r.id)}"><span class="who">${esc(initials(r.requester || "R"))}</span><div><div class="t">${esc(r.title)}</div><div class="s">${esc(r.requester || "")}</div></div><span class="chip">${esc(r.status)}</span></div>`).join("")}</div>` : ""}</section></div>`;
@@ -486,7 +492,7 @@ O.maker = p => {
   return overviewHead(p, `${pl(toMake.length + back.length, "post")} to make${week.length ? `, ${week.length} going out this week` : ""}.`) +
     `<div class="stats">${statLink(toMake.length, "To make", "briefed for you", "social")}${statLink(back.length, "Changes", "sent back", "social", back.length ? "hot" : "t25")}${statLink(withAC.length, "With " + (byFocus("approver").split(" ")[0] || "sign-off"), "awaiting sign-off", "social", "t60")}${statLink(week.length, "This week", "due out", "social", "t25")}</div>
     <div class="grid g2"><section><h2>Sent back for changes</h2>${listOr(back, x => postItem(x), "Nothing sent back.")}
-      <h2 style="margin-top:28px">To make</h2>${listOr(toMake, x => postItem(x, S.canWrite ? `<button class="btn" data-ready="${esc(x.id)}">Send for sign-off</button>` : ""), "Nothing briefed yet.")}</section>
+      <h2 style="margin-top:28px">To make</h2>${listOr(toMake, x => postItem(x, canW() ? `<button class="btn" data-ready="${esc(x.id)}">Send for sign-off</button>` : ""), "Nothing briefed yet.")}</section>
       <section><h2>Awaiting sign-off</h2>${listOr(withAC, x => postItem(x), "Nothing waiting.")}</section></div>`;
 };
 O.approver = p => {
@@ -495,8 +501,8 @@ O.approver = p => {
   const signed = D.activity.filter(a => a.action === "comment" && /^Signed off/.test(a.text || "") && a.at >= inDays(-7) && (!p.name || S.name(a.by).toLowerCase().startsWith(p.name.split(" ")[0].toLowerCase())));
   return overviewHead(p, posts.length + jobs.length ? `${pl(posts.length + jobs.length, "item")} waiting for your sign-off.` : "Nothing waiting for your sign-off.") +
     `<div class="stats">${statLink(posts.length, "Social posts", "to sign off", "social", posts.length ? "hot" : "t25")}${statLink(jobs.length, "Copy and design", "to sign off", "jobs", jobs.length ? "hot" : "t25")}${statLink(signed.length, "Signed off", "last 7 days", "activity", "t60")}</div>
-    <div class="grid g2"><section><h2>Social posts</h2>${listOr(posts, x => postItem(x, S.canWrite ? signButtons("social", x.id) : ""), "No posts waiting.")}</section>
-      <section><h2>Copy and design</h2>${listOr(jobs, t => jobItem(t, S.canWrite ? signButtons("tasks", t.id) : ""), "No design jobs waiting.")}
+    <div class="grid g2"><section><h2>Social posts</h2>${listOr(posts, x => postItem(x, canW() ? signButtons("social", x.id) : ""), "No posts waiting.")}</section>
+      <section><h2>Copy and design</h2>${listOr(jobs, t => jobItem(t, canW() ? signButtons("tasks", t.id) : ""), "No design jobs waiting.")}
       <h2 style="margin-top:28px">Recently signed off</h2>${signed.length ? `<div class="feed">${signed.slice(0, 8).map(evHtml).join("")}</div>` : `<div class="empty">Nothing signed off this week.</div>`}</section></div>`;
 };
 O.lead = p => {
@@ -524,7 +530,7 @@ V.social = () => {
   const posts = social().filter(x => match(x, "title", "caption", "campaign", "channel"));
   const days = [...Array(14)].map((_, i) => inDays(i));
   const head = title("Social", "media", `Plan, make and sign off posts. ${esc(byFocus("social"))} plans, ${esc(byFocus("maker"))} makes, ${esc(byFocus("approver"))} signs off; every step is signed with a name.`) +
-    `<div class="spread"><div class="seg" role="group" aria-label="Layout"><button data-sm="board" class="${state.socialMode !== "weeks" ? "on" : ""}">Board</button><button data-sm="weeks" class="${state.socialMode === "weeks" ? "on" : ""}">Next two weeks</button></div>${S.canWrite ? `<button class="btn primary" data-new="social">New post</button>` : ""}</div>`;
+    `<div class="spread"><div class="seg" role="group" aria-label="Layout"><button data-sm="board" class="${state.socialMode !== "weeks" ? "on" : ""}">Board</button><button data-sm="weeks" class="${state.socialMode === "weeks" ? "on" : ""}">Next two weeks</button></div>${canW() ? `<button class="btn primary" data-new="social">New post</button>` : ""}</div>`;
   if (state.socialMode === "weeks") return head + `<div class="cal">${days.map(d => { const items = posts.filter(x => x.date === d);
       return `<div class="day${d === today() ? " today" : ""}"><b>${esc(new Date(d + "T12:00").toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" }))}</b>${items.map(x => `<div class="post" data-open="social:${esc(x.id)}"><span>${esc(x.channel || "")}</span>${esc(x.title)}<em class="chip ${SOCIAL_CHIP[x.status] || ""}">${esc(x.status)}</em></div>`).join("")}</div>`; }).join("")}</div>`;
   return head + `<div class="board">${C.socialStatuses.map(s => { const items = posts.filter(x => (x.status || "Idea") === s);
@@ -553,7 +559,7 @@ V.jobs = () => {
       <div class="seg" role="group" aria-label="Layout"><button data-jm="sections" class="${state.jobsMode === "sections" ? "on" : ""}">Sections</button><button data-jm="board" class="${state.jobsMode === "board" ? "on" : ""}">Board</button></div>
       <select id="job-owner" aria-label="Owner" style="width:auto"><option value="">Everyone</option>${opts(C.team, state.jobOwner)}</select>
       <label style="flex-direction:row;align-items:center;gap:6px;font-weight:600"><input type="checkbox" id="show-done"${state.showDone ? " checked" : ""}> Show done</label>
-    </div><div class="row"><button class="btn" data-printtodo>Print to-do list</button>${S.canWrite ? `<button class="btn primary" data-new="tasks">New job</button>` : ""}</div></div>`;
+    </div><div class="row"><button class="btn" data-printtodo>Print to-do list</button>${canW() ? `<button class="btn primary" data-new="tasks">New job</button>` : ""}</div></div>`;
   if (state.jobsMode === "board") {
     return head + `<div class="board">${C.taskStatuses.filter(s => state.showDone || s !== "Done").map(s => {
       const items = list.filter(t => (t.status || "To do") === s);
@@ -569,15 +575,15 @@ V.jobs = () => {
     if (!items.length && state.q) return "";
     return `<section class="sec"><h2>${esc(sec)} <small>${items.filter(t => t.status !== "Done").length} open</small></h2>
       <div class="list">${items.map(jobItem).join("") || `<p class="muted small">Nothing here.</p>`}</div>
-      ${S.canWrite ? `<form class="quick" data-quick="${esc(sec)}"><input type="text" name="t" placeholder="Add to ${esc(sec)}…" aria-label="Add a job to ${esc(sec)}"><button class="btn">Add</button></form>` : ""}</section>`;
+      ${canW() ? `<form class="quick" data-quick="${esc(sec)}"><input type="text" name="t" placeholder="Add to ${esc(sec)}…" aria-label="Add a job to ${esc(sec)}"><button class="btn">Add</button></form>` : ""}</section>`;
   }).join("");
 };
 
 V.requests = () => {
   const list = D.requests.filter(r => match(r, "title", "details", "requester", "event")).sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
   const st = { New: "hot", Accepted: "blue", "In progress": "blue", Done: "good", Declined: "mute" };
-  return title("Incoming", "requests", "Briefs from sales and colleagues. Turn one into a design job in one click; the requester can follow its status in the sales portal.") +
-    `<div class="spread"><span class="muted small">${newReqs().length} new</span>${S.canWrite ? `<button class="btn primary" data-new="requests">Log a request</button>` : ""}</div>` +
+  return title("Incoming", "requests", "Briefs from Practitioner Support and colleagues. Turn one into a design job in one click; the requester can follow its status on their Practitioner Support page.") +
+    `<div class="spread"><span class="muted small">${newReqs().length} new</span>${canW() ? `<button class="btn primary" data-new="requests">Log a request</button>` : ""}</div>` +
     (list.length ? `<div class="scroll"><table class="stack"><thead><tr><th>Request</th><th>Type</th><th>From</th><th>Market</th><th>Needed by</th><th>Status</th></tr></thead><tbody>${list.map(r =>
       `<tr data-open="requests:${esc(r.id)}"><td><b>${esc(r.title)}</b>${r.eventId ? `<div style="margin-top:4px">${evChip(r.eventId)}</div>` : r.event ? `<div class="muted small">${esc(r.event)}</div>` : ""}</td><td>${esc(r.type)}</td><td>${esc(r.requester || S.name(r.createdBy))}</td><td>${esc(r.region)}</td><td class="num">${esc(fmtDate(r.neededBy))}</td><td><span class="chip ${st[r.status] || ""}">${esc(r.status || "New")}</span></td></tr>`).join("")}</tbody></table></div>`
       : `<div class="empty">No requests yet. Practitioner Support send them from their page.</div>`);
@@ -586,7 +592,7 @@ V.requests = () => {
 const CUR = { GBP: "£", EUR: "€", USD: "$", CAD: "C$", AED: "AED " };
 const money = (n, c) => (CUR[c || "GBP"] || (c + " ")) + Number(n).toLocaleString("en-GB", { maximumFractionDigits: n >= 100 ? 0 : 2 });
 const compact = n => n >= 10000 ? Math.round(n / 1000) + "k" : n >= 1000 ? (n / 1000).toFixed(1).replace(/\.0$/, "") + "k" : Math.round(n).toLocaleString("en-GB");
-const delBtn = (col, id, what) => isHubAdmin() && S.canWrite ? `<button class="btn ghost danger" data-del="${esc(col)}|${esc(id)}" data-what="${esc(what || "this")}">Delete${what ? " " + esc(what) : ""}</button>` : "";
+const delBtn = (col, id, what) => isHubAdmin() && canW() ? `<button class="btn ghost danger" data-del="${esc(col)}|${esc(id)}" data-what="${esc(what || "this")}">Delete${what ? " " + esc(what) : ""}</button>` : "";
 const isDesign = () => isHubAdmin() || ["design", "admin"].includes(S.mode === "api" ? S.me.role : state.as);
 const isHubAdmin = () => S.mode === "api" ? S.me.role === "admin" : (S.me.name || "").split(" ")[0] === (C.hubAdmin || "Gabby");
 const isProb = p => ["Problem", "Problem (ongoing)", "Delivered with problem"].includes(p.status);
@@ -605,7 +611,7 @@ V.print = () => {
   const table = list => list.length ? `<div class="scroll"><table class="stack"><thead><tr><th>Product</th><th>Material</th><th class="num">Qty</th><th>Printer</th><th class="num">Cost</th><th>Status</th><th class="num">Ordered</th><th class="num">Arrives</th></tr></thead><tbody>${list.map(row).join("")}</tbody></table></div>` : `<div class="empty">Nothing here.</div>`;
   const stats = `<div class="stats">${statLink(inYr.length, "Orders", yr, "print", "t25")}${statLink("£" + compact(gbp), "Spent", "£" + Math.round(gbp).toLocaleString("en-GB") + (other.length ? " plus " + other.join(", ") + " orders" : ""), "print", "t60")}${statLink(compact(inYr.reduce((s, p) => s + (Number(p.qty) || 0), 0)), "Items printed", yr, "print", "t25")}${statLink(inYr.filter(isProb).length, "Problems", "late, wrong or poor quality", "print", inYr.some(isProb) ? "hot" : "t25")}</div>`;
   const head = title("Print", "", "Jobs on their way to the printer, and the full log of every order since October 2024.") + stats +
-    `<div class="spread" style="margin-top:8px">${tabs}<div class="row"><select id="pr-year" aria-label="Year" style="width:auto">${years.map(y => `<option${y === yr ? " selected" : ""}>${y}</option>`).join("")}</select>${S.canWrite ? `<button class="btn" data-new="print">Add a job to print</button><button class="btn primary" data-new="print" data-preset="order">Log an order</button>` : ""}</div></div>`;
+    `<div class="spread" style="margin-top:8px">${tabs}<div class="row"><select id="pr-year" aria-label="Year" style="width:auto">${years.map(y => `<option${y === yr ? " selected" : ""}>${y}</option>`).join("")}</select>${canW() ? `<button class="btn" data-new="print">Add a job to print</button><button class="btn primary" data-new="print" data-preset="order">Log an order</button>` : ""}</div></div>`;
   if (tab === "current") {
     const list = D.print.filter(p => !isDone(p) && (!state.printFilter || p.status === state.printFilter) && match(p, "item", "printer", "notes", "version", "spec"))
       .sort((a, b) => (b.starred ? 1 : 0) - (a.starred ? 1 : 0) || C.printStatuses.indexOf(a.status) - C.printStatuses.indexOf(b.status) || (b.ordered || "").localeCompare(a.ordered || ""));
@@ -662,7 +668,7 @@ function quotesView() {
   const ckeys = Object.keys(cards).sort((a, b) => cards[b].length - cards[a].length || a.localeCompare(b));
   const filters = `<div class="row" style="margin:12px 0"><select id="q-mat" aria-label="Material" style="width:auto"><option value="">All materials</option>${opts(mats, state.quoteMat)}</select>
     <select id="q-src" aria-label="Which quotes" style="width:auto"><option value="latest"${qsrc === "latest" ? " selected" : ""}>Latest: July 2026 comparison and new quotes</option><option value="all"${qsrc === "all" ? " selected" : ""}>Latest and older quotes</option><option value="history"${qsrc === "history" ? " selected" : ""}>Older quotes only (2023 – Apr 2026)</option></select>
-    <span class="muted small">${pl(ckeys.length, "print spec")} · ${pl(q.length, "quote")}</span>${S.canWrite ? `<button class="btn primary" data-new="quotes" style="margin-left:auto">Add a quote</button>` : ""}</div>`;
+    <span class="muted small">${pl(ckeys.length, "print spec")} · ${pl(q.length, "quote")}</span>${canW() ? `<button class="btn primary" data-new="quotes" style="margin-left:auto">Add a quote</button>` : ""}</div>`;
   if (!ckeys.length) return filters + `<div class="empty">No quotes match.</div>`;
   const card = k => { const list = cards[k];
     const usedFor = [...new Set(list.map(x => (x.product || "").replace(/\s+/g, " ").trim()).filter(p => p && p !== "None"))];
@@ -676,10 +682,10 @@ function quotesView() {
       printers.sort((a, b) => rank(a) - rank(b));
       return `<div class="qspec"><div class="qspec-h">${esc(vr.charAt(0).toUpperCase() + vr.slice(1))}</div><div class="scroll"><table class="qtable"><thead><tr><th>Printer</th>${qtys.map(qt => `<th class="num">${qt ? qt.toLocaleString("en-GB") : "—"}</th>`).join("")}</tr></thead><tbody>
         ${printers.map(pr => `<tr><td><b>${esc(pr)}</b></td>${qtys.map(qt => { const c = cell[pr + "|" + qt]; if (!c) return `<td class="num muted">–</td>`; const isB = best[qt] === c && printers.length > 1;
-          return `<td class="num${isB ? " qbest" : ""}"${c.fromSheet ? (S.canWrite ? ` data-qupd="${esc(JSON.stringify({ product: c.product || "", material: c.material || "", spec: c.spec || "", qty: c.qty || "", printer: c.printer || "", currency: c.currency || "GBP" }))}" style="cursor:pointer"` : "") : ` data-open="quotes:${esc(c.id)}" style="cursor:pointer"`} title="${esc([c.product, c.spec, c.note, c.date && fmtDateY(c.date), QSRC(c), S.canWrite && "click to update"].filter(Boolean).join(" · "))}">${c.price != null ? esc(money(c.price, c.currency)) : esc(c.priceText || "")}${c.price != null && c.qty ? `<small>${esc(money(1, c.currency).replace(/[\d.,]+/, "") + (c.price / c.qty).toFixed(2))} each</small>` : ""}</td>`; }).join("")}</tr>`).join("")}</tbody></table></div></div>`; }).join("");
+          return `<td class="num${isB ? " qbest" : ""}"${c.fromSheet ? (canW() ? ` data-qupd="${esc(JSON.stringify({ product: c.product || "", material: c.material || "", spec: c.spec || "", qty: c.qty || "", printer: c.printer || "", currency: c.currency || "GBP" }))}" style="cursor:pointer"` : "") : ` data-open="quotes:${esc(c.id)}" style="cursor:pointer"`} title="${esc([c.product, c.spec, c.note, c.date && fmtDateY(c.date), QSRC(c), canW() && "click to update"].filter(Boolean).join(" · "))}">${c.price != null ? esc(money(c.price, c.currency)) : esc(c.priceText || "")}${c.price != null && c.qty ? `<small>${esc(money(1, c.currency).replace(/[\d.,]+/, "") + (c.price / c.qty).toFixed(2))} each</small>` : ""}</td>`; }).join("")}</tr>`).join("")}</tbody></table></div></div>`; }).join("");
     const dates = list.map(x => x.date).filter(Boolean).sort();
     const srcs = [...new Set(list.map(x => QSRC(x)))];
-    return `<section class="qprod"><div class="qprod-h"><div><b>${esc(k)}</b>${usedFor.length ? `<span class="muted small">Quoted for: ${esc(usedFor.slice(0, 8).join(" · "))}${usedFor.length > 8 ? ` and ${usedFor.length - 8} more` : ""}</span>` : ""}</div><span class="muted small">${esc(dates.length ? (dates[0] === dates[dates.length - 1] ? fmtDateY(dates[0]) : fmtDateY(dates[0]) + " – " + fmtDateY(dates[dates.length - 1])) : "")}</span></div>${tables}<p class="small muted" style="margin:10px 0 4px">From: ${esc(srcs.join("; "))}</p>${S.canWrite ? `<button class="btn ghost small" data-qupd="${esc(JSON.stringify({ product: (list[0].product || "").trim(), material: list[0].material || "", spec: list[0].spec || "", currency: "GBP" }))}">Add a quote for this spec</button>` : ""}</section>`; };
+    return `<section class="qprod"><div class="qprod-h"><div><b>${esc(k)}</b>${usedFor.length ? `<span class="muted small">Quoted for: ${esc(usedFor.slice(0, 8).join(" · "))}${usedFor.length > 8 ? ` and ${usedFor.length - 8} more` : ""}</span>` : ""}</div><span class="muted small">${esc(dates.length ? (dates[0] === dates[dates.length - 1] ? fmtDateY(dates[0]) : fmtDateY(dates[0]) + " – " + fmtDateY(dates[dates.length - 1])) : "")}</span></div>${tables}<p class="small muted" style="margin:10px 0 4px">From: ${esc(srcs.join("; "))}</p>${canW() ? `<button class="btn ghost small" data-qupd="${esc(JSON.stringify({ product: (list[0].product || "").trim(), material: list[0].material || "", spec: list[0].spec || "", currency: "GBP" }))}">Add a quote for this spec</button>` : ""}</section>`; };
   return filters + `<p class="small muted">Click any price to update it with a new quote (the newest one shows). Quotes are grouped by what's being printed (size, pages, folding), so jobs with the same spec sit together even if they had different names. Green is the cheapest for that quantity; printers are listed cheapest first. Hover a price to see the job, full spec and date.</p><div class="qprods">${ckeys.slice(0, 80).map(card).join("")}</div>${ckeys.length > 80 ? `<p class="muted small">Showing 80 of ${ckeys.length}. Search or pick a material to narrow it down.</p>` : ""}`;
 }
 
@@ -687,7 +693,7 @@ function quotesView() {
 function labelsView() {
   const list = (D.labels || []).filter(l => match(l, "supplement", "country", "language", "size", "notes")).sort((a, b) => (a.supplement || "").localeCompare(b.supplement || "") || (a.country || "").localeCompare(b.country || ""));
   const prints = sup => D.print.filter(p => /label/i.test(p.category || "") && (p.item || "").toLowerCase().includes((sup || "").toLowerCase().split(" ")[0]));
-  return `<div class="spread" style="margin:12px 0"><span class="muted small">${pl(list.length, "label")} · artwork version, size and when each was last printed</span>${S.canWrite ? `<button class="btn primary" data-new="labels">Add a label</button>` : ""}</div>` +
+  return `<div class="spread" style="margin:12px 0"><span class="muted small">${pl(list.length, "label")} · artwork version, size and when each was last printed</span>${canW() ? `<button class="btn primary" data-new="labels">Add a label</button>` : ""}</div>` +
     (list.length ? `<div class="scroll"><table class="stack"><thead><tr><th>Supplement</th><th>Market</th><th>Version</th><th>Size</th><th>Updated</th><th>Last printed</th><th class="num">Qty</th><th class="num">Price</th><th></th></tr></thead><tbody>${list.map(l => { const lp = prints(l.supplement)[0];
       return `<tr data-open="labels:${esc(l.id)}"><td><b>${esc(l.supplement)}</b>${l.notes ? `<div class="small" style="color:#c35a22">${esc(l.notes).replace(/https?:\/\/[^\s<]+/g, u => `<a href="${u}" target="_blank" rel="noopener" data-art>file ↗</a>`)}</div>` : ""}</td><td>${esc([l.country, l.language].filter(Boolean).join(" · "))}</td><td>${esc(l.version || "")}</td><td class="nw">${esc(l.size || "")}</td><td class="nw">${esc(l.updated || "")}</td><td class="nw">${esc(l.lastPrinted || "")}</td><td class="num">${l.qty ? esc(Number(l.qty).toLocaleString("en-GB")) : ""}</td><td class="num">${l.price ? esc(money(l.price, "GBP")) : ""}</td><td class="nw">${safeUrl(l.artwork) ? `<a href="${esc(l.artwork)}" target="_blank" rel="noopener" data-art>Artwork ↗</a>` : ""}</td></tr>`; }).join("")}</tbody></table></div>` : `<div class="empty">No labels yet.</div>`);
 }
@@ -773,8 +779,13 @@ function loadThumbs() {
 const thumbFor = s => THUMB[s.code] || THUMB[codesIn(s.materials)[0]] || (s.stockId && THUMB[(D.stock.find(x => x.id === s.stockId) || {}).code]) || "";
 const thumbImg = (s, cls = "th") => { const u = thumbFor(s), lab = esc(s.code || s.section || ""); return u ? `<img class="${cls}" src="${esc(u)}" alt="" loading="lazy" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'${cls} none',title:'No picture yet'})); ">` : `<span class="${cls} none" title="No picture yet"></span>`; };
 
-const stockTabs = on => `<div class="seg" role="tablist" style="margin:0 0 18px"><a class="btn ${on === "stock" ? "primary" : "ghost"}" href="#stock">Stock levels</a><a class="btn ${on === "audit" ? "primary" : "ghost"}" href="#audit" data-audit="">Stock take</a></div>`;
-V.stock = () => {
+const stockTabs = on => `<div class="seg" role="tablist" style="margin:0 0 18px"><a class="btn ${on !== "audit" ? "primary" : "ghost"}" href="#materials">Catalogue and stock levels</a><a class="btn ${on === "audit" ? "primary" : "ghost"}" href="#audit" data-audit="">Stock take</a></div>`;
+/* Stock items that aren't in the catalogue still show as cards, so there's one list for everything */
+const stockOnlyMats = () => D.stock.filter(s => !s.code || !MAT[s.code]).map(s => ({ code: s.code || "", stockId: s.id, stockOnly: true, name: s.item, cat: s.category || "Other stock", section: s.format || "", language: s.language || "", brand: s.brand || "", thumb: thumbFor(s) }));
+const matStock = m => m.stockId ? D.stock.find(x => x.id === m.stockId) : stockFor(m.code);
+const stockMatch = m => { const f = state.matStock; if (!f) return true; const s = matStock(m); if (!s) return false;
+  return f === "low" ? ["reorder", "warn"].includes(stockLevel(s)) : f === "todo" ? !counted(s) : f === "in" ? true : true; };
+V.stockList = () => {
   loadThumbs();
   const mode = state.stockView || "grid";
   const list = stockList(), done = D.stock.filter(counted).length;
@@ -786,7 +797,7 @@ V.stock = () => {
       <span class="stat"><span class="drop t25">${D.stock.length - done}</span><span><b>To count</b>for the warehouse</span></span>
       <span class="stat"><span class="drop ${warnStock().length ? "t60" : "t25"}">${warnStock().length}</span><span><b>May be low</b>${esc(C.stockWarnAt || 200)} or fewer</span></span>
       <span class="stat"><span class="drop ${lowStock().length ? "hot" : "t25"}">${lowStock().length}</span><span><b>Reorder</b>${esc(C.stockReorderAt || 100)} or fewer</span></span></div>
-    <div class="spread">${stockFilters("st")}<div class="row"><div class="seg">${[["grid", "Pictures"], ["list", "List"]].map(([k, l]) => `<button class="btn ${mode === k ? "primary" : "ghost"}" data-sview="${k}">${l}</button>`).join("")}</div>${S.canWrite ? `<button class="btn" data-import="stock">Paste from spreadsheet</button><button class="btn primary" data-new="stock">Add item</button>` : ""}</div></div>` +
+    <div class="spread">${stockFilters("st")}<div class="row"><div class="seg">${[["grid", "Pictures"], ["list", "List"]].map(([k, l]) => `<button class="btn ${mode === k ? "primary" : "ghost"}" data-sview="${k}">${l}</button>`).join("")}</div>${canW() ? `<button class="btn" data-import="stock">Paste from spreadsheet</button><button class="btn primary" data-new="stock">Add item</button>` : ""}</div></div>` +
     (list.length ? byCat(shown).map(([cat, items]) => `<section class="sec"><h2>${esc(cat)} <small>${items.filter(counted).length} of ${items.length} counted</small></h2>
       ${mode === "grid" ? `<div class="mat-grid">${items.map(s => { const lv = stockLevel(s), low = lv === "reorder";
         return `<button class="mat${low ? " low" : lv === "warn" ? " warn" : ""}" data-open="stock:${esc(s.id)}">${thumbImg(s, "mat-img")}<span class="mat-body"><b>${esc(s.item)}</b><span class="muted small">${esc([s.code, s.location].filter(Boolean).join(" · "))}</span></span><span class="mat-n">${counted(s) ? `<em>${esc(s.onHand)}</em> ${levelChip(s)}` : `<span class="muted">To count</span>`}</span></button>`; }).join("")}</div>` : `<div class="scroll"><table class="stack"><thead><tr><th>Item</th><th>Code</th><th>Location</th><th class="num">On hand</th><th class="num">Reorder at</th><th></th></tr></thead><tbody>${items.map(s => {
@@ -821,7 +832,7 @@ V.tools = () => title("Links", "", "Shortcuts to things that live outside the hu
     ${safeUrl(C.links.catalogue) ? `<a class="tool" href="${esc(C.links.catalogue)}"><span class="shape">${ICON.doc}</span><h3>Original Event Materials catalogue</h3><p>The catalogue as it was before the hub, with its own reports. Kept so nothing is lost.</p><span class="go">Open ↗</span></a>` : ""}
     ${(D.links || []).slice().sort((a, b) => (a.title || "").localeCompare(b.title || "")).map(l => `<div class="tool"><a href="${esc(safeUrl(l.url))}" target="_blank" rel="noopener" style="color:inherit;text-decoration:none"><span class="shape">${ICON.doc}</span><h3>${esc(l.title)}</h3><p>${esc(l.note || l.url)}</p><span class="go">Open ↗</span></a>${isHubAdmin() ? `<div style="margin-top:8px">${delBtn("links", l.id, "")}</div>` : ""}</div>`).join("")}
   </div>
-  ${S.canWrite && ["team", "admin"].includes(role()) ? `<form class="kitform" data-linkadd style="margin-top:18px"><input name="title" placeholder="Name, e.g. Nordic Design drive" required><input name="url" type="url" placeholder="https://…" required><input name="note" placeholder="What it's for (optional)"><button class="btn">Add link</button></form>` : ""}
+  ${canW() && ["team", "admin"].includes(role()) ? `<form class="kitform" data-linkadd style="margin-top:18px"><input name="title" placeholder="Name, e.g. Nordic Design drive" required><input name="url" type="url" placeholder="https://…" required><input name="note" placeholder="What it's for (optional)"><button class="btn">Add link</button></form>` : ""}
   ${isHubAdmin() ? `<h2 style="margin-top:36px">Looking after the hub <small>only you can see this</small></h2>
   <div class="grid g2"><div class="card tint"><h3>Save a copy</h3><p class="small muted">Copies everything in the hub (jobs, requests, print orders, stock and who changed what) so you can paste it into a document and keep it safe. Worth doing before a big tidy-up or a move.</p><button class="btn" id="backup">Copy everything</button></div>
   <div class="card tint"><h3>Bring in a spreadsheet</h3><p class="small muted">Adds lots of rows at once instead of typing them in. Copy the rows from your spreadsheet, including the header row, paste them in and tell the hub which column is which.</p><div class="row"><button class="btn" data-import="print">Print orders</button><button class="btn" data-import="stock">Stock counts</button></div></div>
@@ -863,8 +874,8 @@ V.events = () => {
   const past = all.filter(e => !isUpcoming(e)).sort((a, b) => (b.start || "").localeCompare(a.start || ""));
   const years = [...new Set(past.map(e => (e.start || "").slice(0, 4) || "Undated"))];
   return `<div class="spread" style="align-items:flex-end">${title("Events", "", "Each event's kit, design jobs, social posts and print in one place. Practitioner Support see what's planned; the warehouse packs from the same kit list.")}
-      <div class="row"><button class="btn${S.canWrite && ["team", "admin"].includes(role()) ? "" : " primary"}" data-evreq="">Request event materials</button>${S.canWrite && ["team", "admin"].includes(role()) ? `<button class="btn primary" data-new="events">New event</button>` : ""}</div></div>
-    <h2>Coming up</h2>${up.length ? `<div class="ev-list">${up.map(eventCard).join("")}</div>` : `<div class="empty">Nothing planned yet.${S.canWrite ? " Add the next event to start its kit list." : ""}</div>`}
+      <div class="row"><button class="btn${canW() && ["team", "admin"].includes(role()) ? "" : " primary"}" data-evreq="">Request event materials</button>${canW() && ["team", "admin"].includes(role()) ? `<button class="btn primary" data-new="events">New event</button>` : ""}</div></div>
+    <h2>Coming up</h2>${up.length ? `<div class="ev-list">${up.map(eventCard).join("")}</div>` : `<div class="empty">Nothing planned yet.${canW() ? " Add the next event to start its kit list." : ""}</div>`}
     ${years.map(y => { const list = past.filter(e => ((e.start || "").slice(0, 4) || "Undated") === y);
       return `<section class="sec"><h2>${esc(y)} <small>${pl(list.length, "event")}</small></h2><div class="list">${list.map(e => `<div class="item" data-event="${esc(e.id)}"><span class="who">${esc(initials(e.type || "EV"))}</span><div><div class="t">${esc(e.name)}</div><div class="s">${esc([evDates(e), evPlace(e), e.type].filter(Boolean).join(" · "))}</div></div><div class="row">${(e.kit || []).length ? `<span class="chip mute">${pl(e.kit.length, "kit item")}</span>` : ""}${Object.values(MAT).some(m => m.eventId === e.id) ? `<span class="chip blue">materials made</span>` : ""}</div></div>`).join("")}</div></section>`; }).join("")}`;
 };
@@ -872,7 +883,7 @@ V.events = () => {
 function eventPage(e) {
   const w = evWork(e), kit = e.kit || [], made = Object.values(MAT).filter(m => m.eventId === e.id);
   const groups = [...new Set(kit.map(k => k.group || "Kit"))];
-  const can = S.canWrite && ["team", "admin"].includes(role());
+  const can = canW() && ["team", "admin"].includes(role());
   const short = kit.filter(shortOf);
   const sec = (h, col, list, fn, empty, label) => `<section class="sec"><div class="spread"><h2>${esc(h)} <small>${list.length}</small></h2>${can ? `<button class="btn" data-evnew="${col}|${esc(e.id)}">${esc(label)}</button>` : ""}</div>${listOr(list, fn, empty)}</section>`;
   const printRow = p => `<div class="item" data-open="print:${esc(p.id)}"><span class="who">${esc(initials(p.printer || "P"))}</span><div><div class="t">${esc(p.item)}</div><div class="s">${esc([p.qty && Number(p.qty).toLocaleString("en-GB") + " copies", p.printer, p.ordered && "ordered " + fmtDateY(p.ordered)].filter(Boolean).join(" · "))}</div></div><span class="chip">${esc(p.status)}</span></div>`;
@@ -914,30 +925,42 @@ function matCard(g) {
   const m = g[0], codes = g.map(x => x.code);
   const where = {}; g.forEach(x => { const s = stockFor(x.code); const loc = (s && s.location) || x.storedAt || ""; const n = s && s.onHand !== "" && s.onHand != null ? Number(s.onHand) : Number(x.owned) || (m.file === "banners" ? 1 : 0); if (loc) where[loc] = (where[loc] || 0) + n; });
   const used = D.events.filter(e => (e.kit || []).some(k => codesIn(k.ref).some(c => codes.includes(c))) || codesIn(e.featured).some(c => codes.includes(c)) || codes.includes(m.code) && m.eventId === e.id).sort((a, b) => (b.start || "").localeCompare(a.start || ""));
-  const s = g.length === 1 ? stockFor(m.code) : null;
+  const s = g.length === 1 ? matStock(m) : null;
   const tagList = [m.language, m.brand, shortRegion(matRegion(m)), isNonIvdr(m.code) ? "Non-IVDR" : forEurope(m) ? "For Europe" : ""].filter(Boolean);
   const retired = filesFor(m.code).retired;
-  return `<button class="mat${retired ? " retired" : ""}" data-mat="${esc(m.code)}">${thumbImg(m, "mat-img")}<span class="mat-body"><span class="mat-sec">${esc(m.section || m.cat || "")}${retired ? ` · <span class="ret">Retired</span>` : ""}</span><b>${esc(m.name)}</b>
+  const lvl = s && stockLevel(s);
+  return `<button class="mat${retired ? " retired" : ""}${lvl === "reorder" ? " low" : lvl === "warn" ? " warn" : ""}" ${m.stockOnly ? `data-open="stock:${esc(m.stockId)}"` : `data-mat="${esc(m.code)}"`}>${thumbImg(m, "mat-img")}<span class="mat-body"><span class="mat-sec">${esc(m.section || m.cat || "")}${retired ? ` · <span class="ret">Retired</span>` : ""}</span><b>${esc(m.name)}</b>
     ${tagList.length ? `<span class="tags">${tagList.map(t => `<i${t === "Non-IVDR" ? ' class="warn"' : ""}>${esc(t)}</i>`).join("")}</span>` : ""}
     ${used.length ? `<span class="tags">${used.slice(0, 3).map(e => `<i class="ev">📍 ${esc(shortEvName(e))}</i>`).join("")}${used.length > 3 ? `<i>+${used.length - 3}</i>` : ""}</span>` : ""}
     ${Object.keys(where).length ? `<span class="tags">${Object.entries(where).map(([l, n]) => `<i class="loc">${esc(l)}${n ? ` <b>${n}</b>` : ""}</i>`).join("")}</span>` : ""}
-    ${s && stockLevel(s) ? `<span class="tags">${levelChip(s)}</span>` : ""}</span>
+    ${s ? `<span class="tags">${counted(s) ? `<i class="stockn">In stock <b>${esc(s.onHand)}</b></i>${levelChip(s)}` : `<i>Not counted yet</i>`}</span>` : ""}</span>
     <span class="mat-code">${esc(codes.length > 1 ? codes.length + " copies · " + codes[0] + "…" : m.code)}</span></button>`;
 }
 
 V.materials = () => {
-  const all = Object.values(MAT).filter(m => (state.showHidden || !filesFor(m.code).hidden) && (state.showRetired || !filesFor(m.code).retired));
-  const head = `<div class="spread">${title("Materials", "", "Every banner, brochure, poster and handout, with stock, print history and the events each was used at. Start a design job, a social post, a reprint or an event kit from any item.")}<div class="row">${(D.matfiles || []).some(f => f.retired) ? `<label class="small"><input type="checkbox" id="show-retired"${state.showRetired ? " checked" : ""}> Show retired</label>` : ""}${isHubAdmin() && (D.matfiles || []).some(f => f.hidden) ? `<label class="small"><input type="checkbox" id="show-hidden"${state.showHidden ? " checked" : ""}> Show removed</label>` : ""}${["team", "admin"].includes(role()) ? `<button class="btn" data-naming-guide>How to name files and new codes</button>` : ""}</div></div>`;
+  const stockView = isTeam() || role() === "warehouse";
+  if (stockView) loadThumbs();
+  const all = Object.values(MAT).filter(m => (state.showHidden || !filesFor(m.code).hidden) && (state.showRetired || !filesFor(m.code).retired)).concat(stockView ? stockOnlyMats() : []);
+  const done = D.stock.filter(counted).length;
+  const stockBar = stockView ? `<div class="stats" style="grid-template-columns:repeat(auto-fit,minmax(160px,1fr))">
+      <button class="stat" data-mstock=""><span class="drop">${D.stock.length}</span><span><b>In the stock list</b>printed items we keep</span></button>
+      <button class="stat" data-mstock="todo"><span class="drop t25">${D.stock.length - done}</span><span><b>To count</b>no number yet</span></button>
+      <button class="stat" data-mstock="low"><span class="drop ${lowStock().length ? "hot" : warnStock().length ? "t60" : "t25"}">${lowStock().length + warnStock().length}</span><span><b>Low or reorder</b>${esc(C.stockWarnAt || 200)} or fewer</span></button></div>
+    <div class="row" style="margin:6px 0 4px"><select id="mat-stock" aria-label="Stock" style="width:auto"><option value="">Stock: show everything</option>${[["in", "Only items we keep in stock"], ["low", "Low or reorder"], ["todo", "Not counted yet"]].map(([k, l]) => `<option value="${k}"${state.matStock === k ? " selected" : ""}>${l}</option>`).join("")}</select>${canW() && isTeam() ? `<button class="btn" data-import="stock">Paste stock from spreadsheet</button><button class="btn" data-new="stock">Add stock item</button>` : ""}<a class="btn primary" href="#audit">Do a stock take</a></div>` : "";
+  const head = `<div class="spread">${title("Materials", "catalogue", stockView ? "Every banner, brochure, poster and handout in one place, with how many we have and where they're kept. Click a picture for details, print history and the events it was used at." : "Every banner, brochure, poster and handout. Click a picture for details and downloads.")}<div class="row">${(D.matfiles || []).some(f => f.retired) ? `<label class="small"><input type="checkbox" id="show-retired"${state.showRetired ? " checked" : ""}> Show retired</label>` : ""}${isHubAdmin() && (D.matfiles || []).some(f => f.hidden) ? `<label class="small"><input type="checkbox" id="show-hidden"${state.showHidden ? " checked" : ""}> Show removed</label>` : ""}${["team", "admin"].includes(role()) ? `<button class="btn" data-naming-guide>How to name files and new codes</button>` : ""}</div></div>`;
   if (!matsReady) return head + `<p class="muted">Loading the catalogue…</p>`;
-  const cat = state.matCat || "", cats = MAT_ORDER.filter(c => all.some(m => m.cat === c));
-  const list = matFilter(all, cat);
+  const head2 = head + stockBar;
+  const cat = state.matCat || "", cats = MAT_ORDER.filter(c => all.some(m => m.cat === c)).concat([...new Set(all.map(m => m.cat))].filter(c => c && !MAT_ORDER.includes(c)));
+  const list = matFilter(all, cat).filter(stockMatch);
   const bar = matFilterBar(all, all.filter(m => !cat || m.cat === cat), cats, cat, false);
   const designs = matGroups(list).length;
-  if (!list.length) return head + bar + `<div class="empty">Nothing matches. Try clearing a filter.</div>`;
+  if (!list.length) return head2 + bar + `<div class="empty">Nothing matches. Try clearing a filter.</div>`;
   const groups = matGroupsBy(list, cat, cats);
-  return head + bar + `<p class="muted small" style="margin:6px 0 0">${pl(designs, "design")}${designs !== list.length ? ` · ${list.length} items` : ""}</p>` + groups.map(([k, items]) => { const cards = matGroups(items); const shown = !cat && !state.matGroup && !state.q ? cards.slice(0, 12) : cards;
+  return head2 + bar + `<p class="muted small" style="margin:6px 0 0">${pl(designs, "design")}${designs !== list.length ? ` · ${list.length} items` : ""}</p>` + groups.map(([k, items]) => { const cards = matGroups(items); const shown = !cat && !state.matGroup && !state.q ? cards.slice(0, 12) : cards;
     return `<section class="sec"><div class="spread">${k ? `<h2>${esc(k)} <small>${cards.length}</small></h2>` : "<span></span>"}${shown.length < cards.length ? `<button class="btn ghost" data-mcat="${esc(k)}">See all ${cards.length} →</button>` : ""}</div><div class="mat-grid">${shown.map(matCard).join("")}</div></section>`; }).join("");
 };
+
+V.stock = () => V.materials();
 
 /* ── Regions: _NL_ files are the Nordic Labs region (UK, DK, SE, PT, DE, FI); _DL_ files the dnalife region (everywhere else); Canada is dual ── */
 const MAT_REGIONS = ["Nordic Labs region", "dnalife region", "Dual branded"];
@@ -1004,7 +1027,7 @@ function downloadButtons(m, practitioner) {
   const btns = same ? `<a class="btn primary" href="${esc(web)}" target="_blank" rel="noopener" data-art>Download</a>${team && exp && isDesign() ? `<a class="btn" href="${esc(exp)}" target="_blank" rel="noopener" data-art>Download external print version (EXP)</a>` : ""}` : `${web ? `<a class="btn primary" href="${esc(web)}" target="_blank" rel="noopener" data-art>Download web version</a>` : ""}${inpShown ? `<a class="btn" href="${esc(inpShown)}" target="_blank" rel="noopener" data-art>${team ? "Download print version (INP)" : "Download print version"}</a>` : ""}${team && exp && isDesign() ? `<a class="btn" href="${esc(exp)}" target="_blank" rel="noopener" data-art>Download external print version (EXP)</a>` : ""}`;
   const names = team && (web || inp || exp) ? `<dl class="facts small dl-names">${web ? `<dt>Web file</dt><dd>${esc(f.webName || "—")}</dd>` : ""}${inp ? `<dt>Print file</dt><dd>${esc(f.printName || "—")}</dd>` : ""}${exp && isDesign() ? `<dt>EXP file</dt><dd>${esc(f.expName || "—")}</dd>` : ""}</dl>` : "";
   return `<div class="dl">${btns || `<span class="muted small">${practitioner ? "Download coming soon." : "No PDFs added yet."}</span>`}${names}
-    ${team && S.canWrite ? `<details class="dl-edit"><summary>${web || inp ? "Replace" : "Add"} the PDFs</summary><form class="form" data-matfiles="${esc(m.code)}"><label class="full">Web version: upload a PDF<input name="webFile" type="file" accept="application/pdf"></label><label class="full">…or paste a link<input name="web" type="url" value="${esc(/^https?:/.test(f.web || "") ? f.web : "")}" placeholder="https://…"></label><label class="full">Print version (INP): upload a PDF<input name="printFile" type="file" accept="application/pdf"></label><label class="full">…or paste a link<input name="print" type="url" value="${esc(/^https?:/.test(f.print || "") ? f.print : "")}" placeholder="https://…"></label><button class="btn">Save</button></form></details>` : ""}</div>`;
+    ${team && canW() ? `<details class="dl-edit"><summary>${web || inp ? "Replace" : "Add"} the PDFs</summary><form class="form" data-matfiles="${esc(m.code)}"><label class="full">Web version: upload a PDF<input name="webFile" type="file" accept="application/pdf"></label><label class="full">…or paste a link<input name="web" type="url" value="${esc(/^https?:/.test(f.web || "") ? f.web : "")}" placeholder="https://…"></label><label class="full">Print version (INP): upload a PDF<input name="printFile" type="file" accept="application/pdf"></label><label class="full">…or paste a link<input name="print" type="url" value="${esc(/^https?:/.test(f.print || "") ? f.print : "")}" placeholder="https://…"></label><button class="btn">Save</button></form></details>` : ""}</div>`;
 }
 
 /* ── Filters, as in the catalogue: section tiles, region, brand, language, format, used at, needs action, group by ── */
@@ -1123,7 +1146,7 @@ function openNamingGuide() {
     <p class="small muted">Open any material and use <b>File names for this material</b> to get its names ready to copy.</p>
     <h3 class="subsec">Codes for new materials</h3><p class="small">A brand-new item takes the next free code in its category. Reserve it here so nobody else uses it.</p>
     <table><thead><tr><th>Category</th><th>Starts with</th><th>Next free code</th></tr></thead><tbody>${rows}</tbody></table>
-    ${S.canWrite ? `<form class="form" data-reservecode style="margin-top:14px"><label>Category<select name="pre">${CODE_PREFIX.map(([c, p]) => `<option value="${p}">${esc(c)}</option>`).join("")}</select></label><label class="full">What is it?<input name="name" required placeholder="A5 DNA Sleep patient flyer"></label><button class="btn primary">Reserve the next code</button></form>` : ""}
+    ${canW() ? `<form class="form" data-reservecode style="margin-top:14px"><label>Category<select name="pre">${CODE_PREFIX.map(([c, p]) => `<option value="${p}">${esc(c)}</option>`).join("")}</select></label><label class="full">What is it?<input name="name" required placeholder="A5 DNA Sleep patient flyer"></label><button class="btn primary">Reserve the next code</button></form>` : ""}
     ${(D.newcodes || []).length ? `<h3 class="subsec">Reserved</h3><div class="list">${D.newcodes.slice().sort((a, b) => a.id < b.id ? 1 : -1).map(n => `<div class="item" style="cursor:default"><span class="who">${esc(n.id.slice(0, 2))}</span><div><div class="t">${esc(n.id)} · ${esc(n.name)}</div><div class="s">${esc([n.by, n.createdAt && ago(n.createdAt)].filter(Boolean).join(" · "))}</div></div></div>`).join("")}</div>` : ""}`);
   requestAnimationFrame(() => { const b = $("#drawer-body"); if (b) b.scrollTop = 0; if (document.activeElement) document.activeElement.blur(); });
 }
@@ -1133,7 +1156,7 @@ function openMaterial(code) {
   const usedAt = D.events.filter(e => (e.kit || []).some(k => codesIn(k.ref).includes(code)) || codesIn(e.featured).includes(code) || m.eventId === e.id).sort((a, b) => (b.start || "").localeCompare(a.start || ""));
   const has = r => linkedTo(code)(r) || (s && r.stockId === s.id);
   const jobs = D.tasks.filter(has), posts = D.social.filter(has), prints = D.print.filter(has).sort((a, b) => (b.ordered || "").localeCompare(a.ordered || ""));
-  const can = S.canWrite && ["team", "admin"].includes(role());
+  const can = canW() && ["team", "admin"].includes(role());
   const fact = (k, v) => v ? `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>` : "";
   const openEv = D.events.filter(e => isUpcoming(e)).sort((a, b) => (a.start || "9").localeCompare(b.start || "9"));
   const html = `${matHero(m, can)}
@@ -1141,7 +1164,7 @@ function openMaterial(code) {
     <div style="margin-top:14px">${downloadButtons(m)}</div>
     ${can && !NO_FILES.includes(m.cat) ? namingBox(m) : ""}
     ${s ? `<div class="card tint" style="margin:14px 0"><div class="spread"><span><b>${s.onHand !== "" && s.onHand != null ? esc(s.onHand) : "Not counted"}</b> ${s.onHand !== "" && s.onHand != null ? esc(s.unit || "in stock") : ""}${s.location ? " · " + esc(s.location) : ""}</span><button class="btn ghost" data-open="stock:${esc(s.id)}">Stock record →</button></div></div>` : ""}
-    ${can ? `<div class="row wrap" style="margin:14px 0"><button class="btn primary" data-mact="job|${esc(code)}">New design job</button><button class="btn" data-mact="social|${esc(code)}">Plan a social post</button><button class="btn" data-mact="print|${esc(code)}">Reprint</button><button class="btn" data-mact="translate|${esc(code)}">Translate</button>${["team", "admin"].includes(role()) && S.canWrite ? `<button class="btn ghost" data-mivdr="${esc(code)}">${isNonIvdr(code) ? "Mark as IVDR-compliant" : "Mark as non-IVDR"}</button>` : ""}${["team", "admin"].includes(role()) && S.canWrite ? `<button class="btn ghost" data-mretire="${esc(code)}">${filesFor(code).retired ? "Back in use" : "Mark as retired"}</button>` : ""}${isHubAdmin() ? `<button class="btn ghost danger" data-mhide="${esc(code)}">${filesFor(code).hidden ? "Show in the hub again" : "Remove from the hub"}</button>` : ""}</div>
+    ${can ? `<div class="row wrap" style="margin:14px 0"><button class="btn primary" data-mact="job|${esc(code)}">New design job</button><button class="btn" data-mact="social|${esc(code)}">Plan a social post</button><button class="btn" data-mact="print|${esc(code)}">Reprint</button><button class="btn" data-mact="translate|${esc(code)}">Translate</button>${["team", "admin"].includes(role()) && canW() ? `<button class="btn ghost" data-mivdr="${esc(code)}">${isNonIvdr(code) ? "Mark as IVDR-compliant" : "Mark as non-IVDR"}</button>` : ""}${["team", "admin"].includes(role()) && canW() ? `<button class="btn ghost" data-mretire="${esc(code)}">${filesFor(code).retired ? "Back in use" : "Mark as retired"}</button>` : ""}${isHubAdmin() ? `<button class="btn ghost danger" data-mhide="${esc(code)}">${filesFor(code).hidden ? "Show in the hub again" : "Remove from the hub"}</button>` : ""}</div>
       ${openEv.length ? `<form class="kitform" data-kitpick="${esc(code)}" style="margin-bottom:18px"><select name="e" aria-label="Event">${opts(openEv.map(e => e.name), "")}</select><input name="q" type="number" min="1" placeholder="Qty" aria-label="Quantity" style="max-width:80px"><input name="g" placeholder="Group" aria-label="Group" style="max-width:130px"><button class="btn">Add to kit</button></form>` : ""}` : ""}
     ${usedAt.length ? `<h3 class="subsec">Used at</h3><div class="list">${usedAt.map(e => `<div class="item" data-event="${esc(e.id)}"><span class="who">${esc(initials(e.type || "EV"))}</span><div><div class="t">${esc(e.name)}</div><div class="s">${esc(evDates(e))}</div></div></div>`).join("")}</div>` : ""}
     ${jobs.length ? `<h3 class="subsec">Design jobs</h3>${listOr(jobs, t => jobItem(t), "")}` : ""}
@@ -1174,7 +1197,7 @@ V.signature = () => { const url = safeUrl(C.links.signature);
     (ownPage(url) ? `<iframe class="embed" src="${esc(url)}" title="Email signature studio" allow="clipboard-write"></iframe>` : tool(url, "pen", "Nordic Signature Studio", "Make your email signature."));
 };
 
-/* Sales portal */
+/* Practitioner Support page */
 V.sales = () => {
   const mine = D.requests.filter(r => r.createdBy === S.me.id || (r.requester && r.requester === S.me.name)).sort((a, b) => a.createdAt < b.createdAt ? 1 : -1);
   return `<div class="hero"><div><h1>Need something <b>designed or printed?</b></h1><p>Send the studio a brief, find event materials, or make your email signature. You'll see the status of your requests below.</p></div><div class="ring"></div></div>
@@ -1211,7 +1234,7 @@ V.audit = () => {
   const card = x => { const st = auditStats(x); return `<div class="item" data-audit="${esc(x.id)}"><span class="who">${esc(initials(x.location || "All"))}</span><div><div class="t">${esc(x.name)}</div><div class="s">${esc([x.status === "Done" ? "Finished " + fmtDateY((x.finishedAt || "").slice(0, 10)) : "Started " + ago(x.createdAt), `${st.done} of ${st.items.length} counted`, st.diff && `${st.diff} different`, st.dmg && `${st.dmg} damaged`].filter(Boolean).join(" · "))}</div></div>${x.status === "Done" ? `<span class="chip good">Done</span>` : `<span class="chip blue">In progress</span>`}</div>`; };
   return title("Stock", "take", "Count what's on the shelf, note anything damaged, and the hub shows the differences before it updates the stock levels. Several people can count the same stock take at once.") +
     `<div class="stats" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr))"><span class="stat"><span class="drop">${D.stock.length}</span><span><b>Items</b>in the stock list</span></span><span class="stat"><span class="drop ${stale.length ? "t60" : "t25"}">${stale.length}</span><span><b>Not counted</b>in the last 6 months</span></span><span class="stat"><span class="drop t25">${open.length}</span><span><b>In progress</b>stock takes</span></span></div>
-    <div class="grid g2"><section class="card"><h2>Start a stock take</h2>${S.canWrite ? `<form class="form" data-auditnew>
+    <div class="grid g2"><section class="card"><h2>Start a stock take</h2>${canW() ? `<form class="form" data-auditnew>
       <label>Location<select name="location"><option value="">Everywhere</option>${opts(C.stockLocations, "")}</select></label>
       <label>Type<select name="category"><option value="">Everything</option>${opts(AUDIT_CATS, "")}</select></label>
       <label class="full">Name<input name="name" placeholder="UK office stock take, ${esc(new Date().toLocaleDateString("en-GB", { month: "long", year: "numeric" }))}"></label>
@@ -1234,7 +1257,7 @@ function auditPage(a) {
   return `<div class="spread">${title(done ? "Stock take" : "Counting:", a.name, esc([a.location || "Everywhere", a.category || "all types", done ? "finished " + fmtDateY((a.finishedAt || "").slice(0, 10)) + (a.finishedBy ? " by " + a.finishedBy : "") : "started by " + (a.startedBy || "") + " " + ago(a.createdAt)].join(" · ")))}<div class="row"><button class="btn ghost" data-audit="">All stock takes</button><button class="btn ghost" onclick="window.print()">Print</button>${delBtn("audits", a.id, "stock take")}</div></div>
     <div class="stats" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr))"><span class="stat"><span class="drop">${pct}%</span><span><b>${st.done} of ${st.items.length}</b>counted</span></span><span class="stat"><span class="drop ${st.diff ? "t60" : "t25"}">${st.diff}</span><span><b>Different</b>from the hub</span></span><span class="stat"><span class="drop ${st.net < 0 ? "hot" : "t25"}">${st.net > 0 ? "+" : ""}${st.net}</span><span><b>Net change</b>in copies</span></span><span class="stat"><span class="drop ${st.dmg ? "hot" : "t25"}">${st.dmg}</span><span><b>Damaged</b>to write off</span></span><span class="stat"><span class="drop ${st.missing ? "hot" : "t25"}">${st.missing}</span><span><b>Missing</b>counted 0</span></span></div>
     <div class="row" style="margin:14px 0"><input id="audit-q" type="search" placeholder="Find an item…" value="${esc(state.auditQ || "")}" style="max-width:260px"><div class="seg">${[["all", "All"], ["todo", "Still to count"], ["diff", "Different"], ["damaged", "Damaged"]].map(([k, l]) => `<button class="btn ${show === k ? "primary" : "ghost"}" data-ashow="${k}">${l}</button>`).join("")}</div>
-      ${!done && S.canWrite ? `<button class="btn primary" data-auditfinish="${esc(a.id)}" style="margin-left:auto">Finish and update stock</button>` : ""}</div>
+      ${!done && canW() ? `<button class="btn primary" data-auditfinish="${esc(a.id)}" style="margin-left:auto">Finish and update stock</button>` : ""}</div>
     ${rows.length ? `<div class="table-wrap"><table class="audit"><thead><tr><th>Item</th><th class="num">In the hub</th><th>Counted</th><th>Damaged</th><th class="num">Difference</th><th>Note</th></tr></thead><tbody>${rows.map(row).join("")}</tbody></table></div>` : `<div class="empty">${st.items.length ? "Nothing here with this filter." : "No stock items at this location yet. Add them on the Stock page."}</div>`}
     <p class="small muted" style="margin-top:12px">Count usable copies in "Counted". Put anything torn, faded or out of date in "Damaged": it's recorded and not added to stock. Counts save as you go.</p>`;
 }
@@ -1269,7 +1292,7 @@ V.translations = () => {
   const langs = [...new Set([...(C.translationLanguages || []), ...(D.translations || []).map(t => t.to)].filter(Boolean))];
   const late = all.filter(t => tOpen(t) && t.due && t.due < today());
   const toCheck = all.filter(t => t.status === "Ready for check");
-  return `<div class="spread">${title("Translations", "", "Translation jobs for every language: what's with which translator, what's ready for checking and what still needs laying out. Translators see only their own jobs.")}<div class="row"><a class="btn ghost" href="#translator">What translators see</a>${S.canWrite ? `<button class="btn primary" data-tnew>New translation job</button>` : ""}</div></div>
+  return `<div class="spread">${title("Translations", "", "Translation jobs for every language: what's with which translator, what's ready for checking and what still needs laying out. Translators see only their own jobs.")}<div class="row">${isTeam() ? `<a class="btn ghost" href="#translator">What translators see</a>` : ""}${canW() && isTeam() ? `<button class="btn primary" data-tnew>New translation job</button>` : ""}</div></div>
     <div class="stats" style="grid-template-columns:repeat(auto-fit,minmax(160px,1fr))"><span class="stat"><span class="drop">${all.filter(tOpen).length}</span><span><b>Open</b>translation jobs</span></span><span class="stat"><span class="drop ${toCheck.length ? "hot" : "t25"}">${toCheck.length}</span><span><b>Ready for check</b>waiting on the team</span></span><span class="stat"><span class="drop ${late.length ? "hot" : "t25"}">${late.length}</span><span><b>Overdue</b></span></span><span class="stat"><span class="drop t60">${all.filter(t => t.status === "Approved").length}</span><span><b>To lay out</b>approved text</span></span></div>
     <div class="row" style="margin:12px 0"><select id="t-lang" aria-label="Language" style="width:auto"><option value="">All languages</option>${opts(langs, L)}</select><select id="t-who" aria-label="Translator" style="width:auto"><option value="">All translators</option>${opts(translatorNames(), W)}</select><label class="small"><input type="checkbox" id="t-done"${state.tDone ? " checked" : ""}> Show done</label></div>
     <div class="board">${T_ST.filter(s => state.tDone || s !== "Done").map(s => { const its = all.filter(t => (t.status || "To translate") === s); return `<div class="col"><h3>${esc(s)}<span>${its.length}</span></h3>${its.map(t => `<div class="job" data-tjob="${esc(t.id)}"><div class="t">${esc(t.title || matName(t.code) || "Translation")}</div><div class="meta"><span class="chip">${esc([t.from || "EN", t.to].filter(Boolean).join(" → "))}</span>${(t.segments || []).length ? `<span class="small muted">${tProgress(t).done}/${tProgress(t).n}</span>` : ""}${t.due ? `<span${t.due < today() ? ' style="color:var(--red)"' : ""}>${esc(fmtDate(t.due))}</span>` : ""}${t.translator ? `<span class="who" style="margin-left:auto" title="${esc(t.translator)}">${esc(initials(t.translator))}</span>` : ""}</div></div>`).join("")}</div>`; }).join("")}</div>
@@ -1288,7 +1311,7 @@ V.translator = () => {
 function openTJob(id) {
   const t = (D.translations || []).find(x => x.id === id); if (!t) return;
   const m = MAT[t.code] || {}, f = filesFor(t.code), src = safeUrl(t.source || f.web || f.print), sheet = safeUrl(t.sheet), out = safeUrl(t.result);
-  const team = ["team", "admin"].includes(role()), isT = role() === "translator" || !team;
+  const team = ["team", "admin"].includes(role()), isT = role() === "translator";
   const btn = (st, label, cls = "") => `<button class="btn ${cls}" data-tset="${esc(t.id)}|${esc(st)}">${esc(label)}</button>`;
   const actions = team
     ? (t.status === "Ready for check" ? btn("Approved", "Approve the translation", "primary") + btn("Changes needed", "Send back with changes") : "") + (t.status === "Approved" ? btn("Laid out", "Mark as laid out", "primary") : "") + (t.status === "Laid out" ? btn("Done", "Done", "primary") : "")
@@ -1296,9 +1319,9 @@ function openTJob(id) {
   openDrawer(t.title || m.name || "Translation", `${m.thumb ? `<div class="mat-hero"><button type="button" class="zoomable" data-zoom="${esc(m.thumb)}"><img src="${esc(m.thumb)}" alt=""><span class="zoom-hint">Zoom</span></button></div>` : ""}
     <dl class="facts"><dt>Status</dt><dd><span class="chip ${T_CHIP[t.status] || ""}">${esc(t.status || "To translate")}</span></dd><dt>Material</dt><dd>${esc([t.code, m.name].filter(Boolean).join(" · ") || "—")}</dd><dt>Language</dt><dd>${esc([t.from || "English", t.to].filter(Boolean).join(" → "))}</dd><dt>Translator</dt><dd>${esc(t.translator || "Not assigned")}</dd><dt>Due</dt><dd>${esc(t.due ? fmtDateY(t.due) : "—")}</dd>${t.words ? `<dt>Words</dt><dd>${esc(t.words)}</dd>` : ""}${t.notes ? `<dt>Notes</dt><dd>${esc(t.notes)}</dd>` : ""}${t.feedback ? `<dt>Changes asked for</dt><dd>${esc(t.feedback)}</dd>` : ""}</dl>
     <div class="row wrap" style="margin:14px 0"><button class="btn primary" data-tws="${esc(t.id)}">${(t.segments || []).length ? `Open the translation (${tProgress(t).done} of ${tProgress(t).n} lines)` : team ? "Set up the translation" : "Open the translation"}</button>${src ? `<a class="btn" href="${esc(src)}" target="_blank" rel="noopener">Open the original</a>` : ""}${sheet ? `<a class="btn" href="${esc(sheet)}" target="_blank" rel="noopener">Open the translation spreadsheet${t.sheetName ? ": " + esc(t.sheetName) : ""}</a>` : ""}${out ? `<a class="btn" href="${esc(out)}" target="_blank" rel="noopener">Open the translation${t.resultName ? ": " + esc(t.resultName) : ""}</a>` : ""}</div>
-    ${S.canWrite || isT ? `<form class="form" data-tresult="${esc(t.id)}"><label class="full">Attach the translated file (Word, PDF, spreadsheet)<input name="file" type="file" accept=".doc,.docx,.pdf,.xlsx,.xls,.csv,.txt,.indd,.idml"></label><label class="full">…or paste a link to it<input name="link" type="url" placeholder="https://docs.google.com/…" value="${esc(/^https?:/.test(t.result || "") ? t.result : "")}"></label><label class="full">Message for the studio<textarea name="msg" rows="2" placeholder="Anything to check, terms you weren't sure of…"></textarea></label><button class="btn">Save</button></form>` : ""}
+    ${canW() || isT ? `<form class="form" data-tresult="${esc(t.id)}"><label class="full">Attach the translated file (Word, PDF, spreadsheet)<input name="file" type="file" accept=".doc,.docx,.pdf,.xlsx,.xls,.csv,.txt,.indd,.idml"></label><label class="full">…or paste a link to it<input name="link" type="url" placeholder="https://docs.google.com/…" value="${esc(/^https?:/.test(t.result || "") ? t.result : "")}"></label><label class="full">Message for the studio<textarea name="msg" rows="2" placeholder="Anything to check, terms you weren't sure of…"></textarea></label><button class="btn">Save</button></form>` : ""}
     ${team && t.status === "Ready for check" ? `<label class="full" style="margin-top:12px">If sending back, what needs changing?<textarea id="t-feedback" rows="2"></textarea></label>` : ""}
-    <div class="row wrap" style="margin-top:14px">${actions}${delBtn("translations", t.id, "job")}${team && S.canWrite ? `<button class="btn ghost" data-tedit="${esc(t.id)}">Edit details</button>${t.translator && tOpen(t) ? `<button class="btn ghost" data-tping="${esc(t.id)}">Email ${esc(t.translator)}</button>` : ""}` : ""}</div>
+    <div class="row wrap" style="margin-top:14px">${actions}${delBtn("translations", t.id, "job")}${team && canW() ? `<button class="btn ghost" data-tedit="${esc(t.id)}">Edit details</button>${t.translator && tOpen(t) ? `<button class="btn ghost" data-tping="${esc(t.id)}">Email ${esc(t.translator)}</button>` : ""}` : ""}</div>
     ${(t.log || []).length ? `<h3 class="subsec">History</h3><div class="feed">${t.log.slice().reverse().map(l => `<div class="ev"><span class="who">${esc(initials(l.by || "?"))}</span><div><div class="small">${esc(l.text)}</div><div class="muted small">${esc([l.by, l.at && ago(l.at)].filter(Boolean).join(" · "))}</div></div></div>`).join("")}</div>` : ""}`);
 }
 const tLog = (t, text) => [...(t.log || []), { text, by: S.me.name, at: new Date().toISOString() }].slice(-40);
@@ -1389,7 +1412,7 @@ const tProgress = t => { const sg = t.segments || []; return { n: sg.length, don
 V.tws = () => {
   const t = (D.translations || []).find(x => x.id === state.tId); if (!t) return `<div class="empty">This translation job wasn't found. <a href="#translations">Back to translations</a></div>`;
   const team = ["team", "admin"].includes(role()), sg = t.segments || [], pr = tProgress(t), gl = glossaryFor(t.to);
-  const canEdit = S.canWrite && !["Approved", "Laid out", "Done"].includes(t.status) || team;
+  const canEdit = canW() && !["Approved", "Laid out", "Done"].includes(t.status) || team;
   const glHit = src => gl.filter(g => g.term && src.toLowerCase().includes(g.term.toLowerCase()));
   const row = (s, i) => { const mem = !s.tr && memory(t.to, s.src), gh = glHit(s.src);
     return `<tr data-seg="${esc(s.id)}" class="${s.ok ? "seg-ok" : ""}"><td class="num muted small">${i + 1}</td><td class="seg-src">${esc(s.src)}${gh.length ? `<div class="gl">${gh.map(g => `<span class="chip" title="Glossary">${esc(g.term)} → <b>${esc(g.tr)}</b></span>`).join("")}</div>` : ""}</td>
@@ -1399,14 +1422,14 @@ V.tws = () => {
     <div class="stats" style="grid-template-columns:repeat(auto-fit,minmax(160px,1fr))"><span class="stat"><span class="drop">${pr.n ? Math.round(pr.done / pr.n * 100) : 0}%</span><span><b>${pr.done} of ${pr.n}</b>lines translated</span></span><span class="stat"><span class="drop t60">${pr.ok}</span><span><b>Checked</b>marked OK</span></span><span class="stat"><span class="drop t25">${gl.length}</span><span><b>Glossary</b>${esc(t.to || "")} terms</span></span></div>
     <div class="row wrap tws-bar">
       ${sg.length ? `<button class="btn primary" data-twsx="xlsx">Download spreadsheet to work offline</button><label class="btn">Upload the finished spreadsheet<input type="file" accept=".xlsx,.xls,.csv,.ods" data-twsup hidden></label><button class="btn ghost" data-twsx="copy">Copy all translations</button><button class="btn ghost" data-twsx="docx">Download as Word</button>` : ""}
-      ${team && S.canWrite ? `<details class="dl-edit" style="width:100%"><summary>${sg.length ? "Replace the original text" : "Add the original text"}</summary><div class="row wrap" style="margin:10px 0">${safeUrl(t.source || filesFor(t.code).web) ? `<button class="btn" data-twsx="pdf">Take the text from the PDF</button>` : ""}<label class="btn">Import a spreadsheet<input type="file" accept=".xlsx,.xls,.csv,.ods" data-twsimport hidden></label></div><textarea id="tws-paste" rows="6" placeholder="…or paste the English text here. A blank line starts a new line in the table."></textarea><div class="row" style="margin-top:8px"><button class="btn" data-twsx="paste">Use this text</button></div></details>` : ""}
+      ${team && canW() ? `<details class="dl-edit" style="width:100%"><summary>${sg.length ? "Replace the original text" : "Add the original text"}</summary><div class="row wrap" style="margin:10px 0">${safeUrl(t.source || filesFor(t.code).web) ? `<button class="btn" data-twsx="pdf">Take the text from the PDF</button>` : ""}<label class="btn">Import a spreadsheet<input type="file" accept=".xlsx,.xls,.csv,.ods" data-twsimport hidden></label></div><textarea id="tws-paste" rows="6" placeholder="…or paste the English text here. A blank line starts a new line in the table."></textarea><div class="row" style="margin-top:8px"><button class="btn" data-twsx="paste">Use this text</button></div></details>` : ""}
     </div>
     ${sg.length ? `<div class="table-wrap"><table class="tws"><thead><tr><th>#</th><th>${esc(t.from || "English")}</th><th>${esc(t.to || "Translation")}</th><th>Check</th></tr></thead><tbody>${sg.map(row).join("")}</tbody></table></div>
       ${!team && ["To translate", "In translation", "Changes needed"].includes(t.status || "To translate") ? `<div class="row" style="margin-top:16px"><button class="btn primary" data-tset="${esc(t.id)}|Ready for check">Send for checking</button><span class="muted small">${pr.n - pr.done ? `${pr.n - pr.done} lines still empty` : "All lines translated"}</span></div>` : ""}`
       : `<div class="empty">${team ? "Add the original text above: take it from the PDF, import a spreadsheet, or paste it." : "The studio hasn't added the text yet. You'll get an email when it's ready."}</div>`}
     ${team ? `<h2 style="margin-top:28px">${esc(t.to || "")} glossary</h2><p class="small muted">Approved terms. They're highlighted on every line that uses them, in every ${esc(t.to || "")} job.</p>
       <div class="tags">${gl.map(g => `<i>${esc(g.term)} → <b>${esc(g.tr)}</b> ${isHubAdmin() ? `<button class="x" data-gldel="${esc(g.id)}" aria-label="Remove">×</button>` : ""}</i>`).join("") || `<span class="muted small">No terms yet.</span>`}</div>
-      ${S.canWrite ? `<form class="kitform" data-gladd="${esc(t.to || "")}" style="margin-top:10px"><input name="term" placeholder="English term" required><input name="tr" placeholder="${esc(t.to || "Translation")}" required><button class="btn">Add term</button></form>` : ""}` : gl.length ? `<h2 style="margin-top:28px">Glossary</h2><div class="tags">${gl.map(g => `<i>${esc(g.term)} → <b>${esc(g.tr)}</b></i>`).join("")}</div>` : ""}`;
+      ${canW() ? `<form class="kitform" data-gladd="${esc(t.to || "")}" style="margin-top:10px"><input name="term" placeholder="English term" required><input name="tr" placeholder="${esc(t.to || "Translation")}" required><button class="btn">Add term</button></form>` : ""}` : gl.length ? `<h2 style="margin-top:28px">Glossary</h2><div class="tags">${gl.map(g => `<i>${esc(g.term)} → <b>${esc(g.tr)}</b></i>`).join("")}</div>` : ""}`;
 };
 function openTws(id) { state.tId = id; location.hash = "tws"; render(); }
 let segTimer = {};
@@ -1473,7 +1496,7 @@ V.instructions = () => {
   const all = tiAll(), langs = [...new Set(all.map(x => x.lang))].sort((a, b) => (a !== "English") - (b !== "English") || a.localeCompare(b));
   const tests = {}; all.filter(x => (!q || x.test.toLowerCase().includes(q)) && (!L || x.lang === L)).forEach(x => (tests[x.test] = tests[x.test] || []).push(x));
   const names = Object.keys(tests).sort((a, b) => a.localeCompare(b, "en", { sensitivity: "base" }));
-  const team = ["team", "admin"].includes(role()) && S.canWrite;
+  const team = ["team", "admin"].includes(role()) && canW();
   const kb = n => n ? (n > 1e6 ? (n / 1e6).toFixed(1) + " MB" : Math.round(n / 1e3) + " KB") : "";
   return `<div class="spread">${title("Test kit", "instructions", "How to collect each sample, step by step. Open the online version to read on screen or send to a patient, or download the print version.")}${team ? `<button class="btn primary" data-tiadd>Add or update instructions</button>` : ""}</div>
     <div class="row" style="margin:0 0 16px"><input id="ti-q" type="search" placeholder="Find a test… e.g. DUTCH, GI-MAP" value="${esc(state.tiQ || "")}" style="max-width:320px"><select id="ti-lang" aria-label="Language" style="width:auto"><option value="">All languages</option>${opts(langs, L)}</select><span class="muted small">${pl(names.length, "test")}</span></div>
@@ -1499,7 +1522,7 @@ function openTIAdd() {
 
 V.warehouse = () => {
   const list = toPack().sort((a, b) => (a.neededBy || "9") > (b.neededBy || "9") ? 1 : -1);
-  return `<div class="hero"><div><h1>Packing <b>and dispatch</b></h1><p>Event kits to pack, and the stock on the shelf. Mark a kit packed or dispatched and the studio sees it straight away.</p><p><a class="btn" href="#audit">Do a stock take</a></p></div><div class="ring"></div></div>
+  return `<div class="hero"><div><h1>Packing <b>and dispatch</b></h1><p>Event kits to pack and send. Mark a kit packed or dispatched and the studio sees it straight away.</p><p><a class="btn" href="#materials">Materials and stock</a> <a class="btn" href="#audit">Do a stock take</a></p></div><div class="ring"></div></div>
   <div class="grid g2">
     <section><h2>To pack</h2><div class="list">${list.map(r => `<div class="item" style="cursor:default"><span class="who">${esc(initials(r.region || "EV"))}</span>
       <div><div class="t">${esc(r.event || r.title)}</div><div class="s">${esc([r.title !== r.event && r.title, r.qty && r.qty + " pcs", r.neededBy && "needed " + fmtDate(r.neededBy)].filter(Boolean).join(" · "))}</div>${r.details ? `<div class="s">${esc(r.details)}</div>` : ""}</div>
@@ -1507,12 +1530,9 @@ V.warehouse = () => {
 </section>
     <section><h2>Event kits</h2>${D.events.filter(e => isUpcoming(e) && (e.kit || []).length).length ? `<div class="ev-list">${D.events.filter(e => isUpcoming(e) && (e.kit || []).length).sort((a, b) => (a.shipBy || a.start || "9").localeCompare(b.shipBy || b.start || "9")).map(eventCard).join("")}</div>` : `<div class="empty">No kits to pack yet. Kits appear here as the studio builds them under Events.</div>`}</section>
   </div>
-  <div style="margin-top:36px">
-    <section><h2>Shelf count</h2><p class="small muted">Type the number on the shelf and press Enter. It's saved straight away, signed with your name.</p>
-      <div class="spread">${stockFilters("wh")}</div>
-      ${(() => { const list = stockList(); return list.length ? byCat(list.slice(0, 300)).map(([cat, items]) => `<h3 style="margin-top:18px">${esc(cat)} <span class="muted small">${items.filter(counted).length}/${items.length}</span></h3><div class="list">${items.map(s => { const lv = stockLevel(s), low = lv === "reorder";
-        return `<div class="item" style="cursor:default;grid-template-columns:minmax(0,1fr) auto"><div><div class="t">${esc(s.item)}</div><div class="s">${esc([s.code, s.location, s.format].filter(Boolean).join(" · "))}</div></div>
-        <form class="count" data-count="${esc(s.id)}"><input type="number" inputmode="numeric" min="0" name="n" value="${counted(s) ? esc(s.onHand) : ""}" placeholder="—" aria-label="Count for ${esc(s.item)}"${low ? ' style="border-color:var(--orange)"' : ""}></form></div>`; }).join("")}</div>`).join("") + (list.length > 300 ? `<p class="muted small">Showing 300 of ${list.length}. Pick a category or search to narrow it down.</p>` : "") : `<div class="empty">No items match.</div>`; })()}</section>
+  <div class="grid g2" style="margin-top:36px">
+    <a class="tool" href="#materials"><span class="shape">${ICON.doc}</span><h3>Materials catalogue and stock levels</h3><p>Every material with its picture, how many we have and where it's kept. Filter to low stock or items not counted yet.</p><span class="go">Open →</span></a>
+    <a class="tool" href="#audit"><span class="shape">${ICON.doc}</span><h3>Stock take</h3><p>Count the shelves, note anything damaged, and the hub shows the differences before it updates the stock levels.</p><span class="go">Start or carry on →</span></a>
   </div>`;
 };
 
@@ -1523,7 +1543,7 @@ V.customers = () => {
   const items = S.mode === "api" && S.needLogin ? (publicCache || []) : D.resources.filter(r => team || r.public);
   if (S.mode === "api" && S.needLogin && !publicCache) S.publicResources().then(r => { publicCache = r; render(); });
   return `<div class="hero"><div><h1>Resources <b>for practitioners</b></h1><p>Brochures, cheat sheets, order forms and webinars from Nordic Laboratories and dnalife.</p></div><div class="ring"></div></div>
-    ${team && S.canWrite ? `<div class="spread"><span class="muted small">Team view: hidden items are marked. Only ticked items show to practitioners.</span><button class="btn primary" data-new="resources">Add resource</button></div>` : ""}
+    ${team && canW() ? `<div class="spread"><span class="muted small">Team view: hidden items are marked. Only ticked items show to practitioners.</span><button class="btn primary" data-new="resources">Add resource</button></div>` : ""}
     ${practitionerMaterials()}
     ${items.length ? `<h2 style="margin-top:36px">More resources</h2>` : ""}
     <div class="grid g3">${items.filter(r => match(r, "title", "summary")).map(r => { const u = safeUrl(r.url);
@@ -1533,15 +1553,16 @@ V.customers = () => {
 };
 
 /* People (Railway admin only) */
+const roleOpts = cur => ["design", "marketing", "sales", "warehouse", "translator", "admin"].map(r => `<option value="${r}"${r === cur ? " selected" : ""}>${esc(ROLE_LABEL[r])}</option>`).join("");
 let people = null;
 V.people = () => {
   if (!people) fetch("/api/users", { credentials: "same-origin" }).then(r => r.json()).then(r => { people = r.users || []; render(); }).catch(() => { people = []; render(); });
-  return title("People", "and passwords", "Who can sign in, and what they see. Design team sees everything; sales sees the sales portal; warehouse sees packing and stock. Practitioners need no login.") +
-    `<div class="grid g2"><section><div class="list">${(people || []).map(u => `<div class="item" style="cursor:default"><span class="who">${esc(initials(u.name))}</span><div><div class="t">${esc(u.name)}</div><div class="s">${esc(u.email)} · ${esc(u.role)}${u.active === false ? " · disabled" : ""}${u.pending ? ` · <span class="chip warn">hasn't set a password yet</span>` : ""}</div></div>
+  return title("People", "and passwords", "Who can sign in, and what they see. Design and Marketing see everything. Practitioner Support and Translators see events, the materials catalogue, resources (not links) and translations. Warehouse sees the materials catalogue with stock, stock takes and packing. Practitioners need no login.") +
+    `<div class="grid g2"><section><div class="list">${(people || []).map(u => `<div class="item" style="cursor:default"><span class="who">${esc(initials(u.name))}</span><div><div class="t">${esc(u.name)}</div><div class="s">${esc(u.email)} · ${esc(ROLE_LABEL[u.role] || u.role)}${u.active === false ? " · disabled" : ""}${u.pending ? ` · <span class="chip warn">hasn't set a password yet</span>` : ""}</div></div>
       <button class="btn" data-user="${esc(u.id)}">Edit</button></div>`).join("") || `<p class="muted">Loading…</p>`}</div></section>
       <section class="card tint"><h2>Add someone</h2><form class="form" id="user-form">
         <label class="full">Name<input name="name" type="text" required></label><label class="full">Email<input name="email" type="email" required></label>
-        <label>Role<select name="role">${opts(["design", "marketing", "sales", "warehouse", "translator", "admin"], "design")}</select></label><label>Password <small class="muted">(optional)</small><input name="password" type="text" minlength="10" placeholder="Leave blank: they choose their own"></label>
+        <label>Team<select name="role">${roleOpts("design")}</select></label><label>Password <small class="muted">(optional)</small><input name="password" type="text" minlength="10" placeholder="Leave blank: they choose their own"></label>
         <div class="full"><button class="btn primary">Add person</button></div></form></section></div>`;
 };
 
@@ -1677,7 +1698,7 @@ function pageBar() {
   const bar = document.createElement("div"); bar.className = "pagebar";
   bar.innerHTML = `<div class="pagebar-eyebrow">${esc(C.hubName || "Design & Marketing Hub")}</div>`;
   view.insertBefore(bar, block); bar.appendChild(block); block.style.marginBottom = "0";
-  if (["stock", "audit"].includes(state.view) && allowed("stock") && allowed("audit")) bar.insertAdjacentHTML("afterend", stockTabs(state.view === "audit" && state.auditId ? "audit" : state.view));
+  if (["materials", "stock", "audit"].includes(state.view) && allowed("audit") && (isTeam() || role() === "warehouse")) bar.insertAdjacentHTML("afterend", stockTabs(state.view === "audit" && state.auditId ? "audit" : state.view));
 }
 let pending = 0;
 S.on(() => { if (!$("#drawer").hidden && document.activeElement && $("#drawer").contains(document.activeElement) && ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)) { pending = 1; renderNav(); return; } render(); });
@@ -1720,7 +1741,7 @@ document.addEventListener("click", async e => {
   const t = e.target;
   if (t.closest("[data-close]")) { closeDrawer(); if (pending) { pending = 0; render(); } return; }
   const done = t.closest("[data-done]");
-  if (done) { e.stopPropagation(); const job = D.tasks.find(x => x.id === done.dataset.done); if (job && S.canWrite) guard(S.save("tasks", { id: job.id, status: job.status === "Done" ? "To do" : "Done" }), job.status === "Done" ? "Reopened" : "Done ✓"); return; }
+  if (done) { e.stopPropagation(); const job = D.tasks.find(x => x.id === done.dataset.done); if (job && canW()) guard(S.save("tasks", { id: job.id, status: job.status === "Done" ? "To do" : "Done" }), job.status === "Done" ? "Reopened" : "Done ✓"); return; }
   const so = t.closest("[data-signoff]"); if (so) { e.stopPropagation(); const [col, id] = so.dataset.signoff.split(":"); const rec = D[col].find(x => x.id === id); if (!rec) return;
     await guard((async () => { await S.save(col, col === "social" ? { id, status: "Approved", approvedBy: S.me.name } : { id, status: "In progress", waitingOn: "", approvedBy: S.me.name }); await S.comment(col, rec, "Signed off"); })(), "Signed off"); return; }
   const sb = t.closest("[data-sendback]"); if (sb) { e.stopPropagation(); const [col, id] = sb.dataset.sendback.split(":"); const rec = D[col].find(x => x.id === id); if (!rec) return;
@@ -1736,6 +1757,7 @@ document.addEventListener("click", async e => {
   const ma = t.closest("[data-mact]"); if (ma) { e.preventDefault(); const [act, code] = ma.dataset.mact.split("|"); materialAction(act, code); return; }
   const pm = t.closest("[data-pmat]"); if (pm) { e.preventDefault(); openPracMaterial(pm.dataset.pmat); return; }
   const ms = t.closest("[data-msec]"); if (ms) { state.matSec = ms.dataset.msec; render(); return; }
+  const mst = t.closest("[data-mstock]"); if (mst) { state.matStock = mst.dataset.mstock; render(); return; }
   const mc = t.closest("[data-mcat]"); if (mc) { state.matSec = ""; state.matCat = mc.dataset.mcat; render(); window.scrollTo(0, 0); return; }
   const kd = t.closest("[data-kitdel]"); if (kd) { e.stopPropagation(); const [id, i] = kd.dataset.kitdel.split("|"); const ev = evById(id); if (!ev) return; const kit = (ev.kit || []).slice(); const gone = kit.splice(Number(i), 1)[0];
     guard(S.save("events", { id, kit }), "Removed " + ((gone && gone.item) || "item")); return; }
@@ -1746,8 +1768,8 @@ document.addEventListener("click", async e => {
   if (op && !t.closest("a.go") && !t.closest("[data-art]")) { e.preventDefault(); const [col, id] = op.dataset.open.split(":"); const rec = (D[col] || []).find(x => x.id === id);
     if (!rec) { toast("That item has been deleted"); return; }
     let extras = "";
-    if (col === "requests" && S.canWrite) extras = `<div class="card tint" style="margin-top:16px"><h3>Turn into a design job</h3><p class="small muted">Creates a job in Priorities, linked to this request, and marks the request accepted.</p><button class="btn primary" id="rel-task">Make a design job</button></div>`;
-    if (col === "stock" && S.canWrite) extras = `<div class="card tint" style="margin-top:16px"><h3>Count in or out</h3><form class="quick" id="adj-form"><input name="n" type="number" placeholder="+50 or −20" aria-label="Change" style="max-width:130px"><input name="why" type="text" placeholder="Reason (event, delivery…)" aria-label="Reason"><button class="btn">Apply</button></form><button class="btn ghost" id="reorder" style="margin-top:8px;padding-left:0">Add a reorder to the print list →</button></div>`;
+    if (col === "requests" && canW()) extras = `<div class="card tint" style="margin-top:16px"><h3>Turn into a design job</h3><p class="small muted">Creates a job in Priorities, linked to this request, and marks the request accepted.</p><button class="btn primary" id="rel-task">Make a design job</button></div>`;
+    if (col === "stock" && canW()) extras = `<div class="card tint" style="margin-top:16px"><h3>Count in or out</h3><form class="quick" id="adj-form"><input name="n" type="number" placeholder="+50 or −20" aria-label="Change" style="max-width:130px"><input name="why" type="text" placeholder="Reason (event, delivery…)" aria-label="Reason"><button class="btn">Apply</button></form><button class="btn ghost" id="reorder" style="margin-top:8px;padding-left:0">Add a reorder to the print list →</button></div>`;
     openRecord(col, rec, extras); return; }
   const nw = t.closest("[data-new]"); if (nw) { openRecord(nw.dataset.new, null, "", nw.dataset.preset === "order" ? { status: "Ordered", ordered: today(), currency: "GBP" } : null); return; }
   const imp = t.closest("[data-import]"); if (imp) { openImport(imp.dataset.import); return; }
@@ -1833,6 +1855,7 @@ document.addEventListener("input", e => { const nb = e.target.closest("[data-nam
 document.addEventListener("input", e => { if (e.target.id === "mat-q") { clearTimeout(window.__mq); const v = e.target.value; window.__mq = setTimeout(() => { state.q = v.trim().toLowerCase(); const s = $("#search"); if (s) s.value = v; render(); }, 250); } });
 document.addEventListener("change", e => {
   if (e.target.id === "show-retired") { state.showRetired = e.target.checked; render(); return; }
+  if (e.target.id === "mat-stock") { state.matStock = e.target.value; render(); return; }
   if (e.target.id === "ti-lang") { state.tiLang = e.target.value; render(); return; }
   if (e.target.id === "ti-q") { state.tiQ = e.target.value; render(); return; }
   if (e.target.id === "show-hidden") { state.showHidden = e.target.checked; render(); return; }
@@ -1875,14 +1898,14 @@ document.addEventListener("dragover", e => { const c = e.target.closest?.("[data
 document.addEventListener("dragleave", e => { const c = e.target.closest?.("[data-drop],[data-drop-social]"); if (c) c.classList.remove("drag"); });
 document.addEventListener("drop", e => { const cs = e.target.closest?.("[data-drop-social]");
   if (cs) { e.preventDefault(); const id = e.dataTransfer.getData("text/plain"); const p = D.social.find(x => x.id === id);
-    if (p && p.status !== cs.dataset.dropSocial && S.canWrite) guard(saveWithSideEffects("social", { id, status: cs.dataset.dropSocial }, p), "Moved to " + cs.dataset.dropSocial); return; }
+    if (p && p.status !== cs.dataset.dropSocial && canW()) guard(saveWithSideEffects("social", { id, status: cs.dataset.dropSocial }, p), "Moved to " + cs.dataset.dropSocial); return; }
   const c = e.target.closest?.("[data-drop]"); if (!c) return; e.preventDefault(); c.classList.remove("drag");
   const id = e.dataTransfer.getData("text/plain"); const job = D.tasks.find(x => x.id === id);
-  if (job && job.status !== c.dataset.drop && S.canWrite) guard(saveWithSideEffects("tasks", { id, status: c.dataset.drop }, job), "Moved to " + c.dataset.drop); });
+  if (job && job.status !== c.dataset.drop && canW()) guard(saveWithSideEffects("tasks", { id, status: c.dataset.drop }, job), "Moved to " + c.dataset.drop); });
 
 function openUser(u) {
   openDrawer(u.name, `<form class="form" id="edit-user"><label class="full">Name<input name="name" type="text" value="${esc(u.name)}"></label>
-    <label>Role<select name="role">${opts(["design", "marketing", "sales", "warehouse", "translator", "admin"], u.role)}</select></label>
+    <label>Team<select name="role">${roleOpts(u.role)}</select></label>
     <label>New password<input name="password" type="text" minlength="10" placeholder="Leave blank to keep"></label>
     <label class="full" style="flex-direction:row;gap:8px;align-items:center"><input type="checkbox" name="active"${u.active !== false ? " checked" : ""} style="width:20px;height:20px"> Can sign in</label>
     <div class="full row"><button class="btn primary">Save</button><button type="button" class="btn" id="new-invite">${u.pending ? "Get their set-password link again" : "Send a link to choose a new password"}</button></div></form>`, body => {

@@ -96,8 +96,8 @@ const CAN = {
   team: { read: COLS, write: COLS },
   design: { read: COLS, write: COLS },
   marketing: { read: COLS, write: COLS },
-  sales: { read: ["requests", "resources", "events", "matfiles", "testdocs"], create: ["requests"] },
-  translator: { read: ["translations", "matfiles", "glossary", "testdocs", "links"], fields: { translations: ["status", "result", "resultName", "log", "nextUp", "passedBy", "passedAt", "segments"] } },
+  sales: { read: ["requests", "resources", "events", "matfiles", "testdocs", "translations", "glossary"], create: ["requests"] },
+  translator: { read: ["translations", "matfiles", "glossary", "testdocs", "links", "events", "resources"], fields: { translations: ["status", "result", "resultName", "log", "nextUp", "passedBy", "passedAt", "segments"] } },
   warehouse: { read: ["requests", "stock", "resources", "events", "matfiles", "audits", "auditcounts", "testdocs"], create: ["audits", "auditcounts"], fields: { requests: ["pack", "status"], stock: ["onHand", "lastCounted"], audits: ["status", "finishedAt", "finishedBy", "summary"], auditcounts: ["n", "damaged", "note", "by", "at", "audit", "stockId"] } },
 };
 function visibleRows(user, col) {
@@ -120,12 +120,22 @@ function diff(a, b) {
   }
   return out;
 }
+// Keep only safe, JSON-shaped values: text, numbers, yes/no, and lists or groups of those
+// (event kits, checklists and translation segments are lists), with sensible size limits.
+function cleanVal(v, depth) {
+  if (typeof v === "string") return v.slice(0, 20000);
+  if (typeof v === "number") return Number.isFinite(v) ? v : undefined;
+  if (typeof v === "boolean" || v === null) return v;
+  if (depth > 5) return undefined;
+  if (Array.isArray(v)) return v.slice(0, 3000).map(x => cleanVal(x, depth + 1)).filter(x => x !== undefined);
+  if (typeof v === "object") { const o = {}; for (const [k, x] of Object.entries(v)) { if (!/^[a-zA-Z][a-zA-Z0-9_]{0,40}$/.test(k)) continue; const c = cleanVal(x, depth + 1); if (c !== undefined) o[k] = c; } return o; }
+  return undefined;
+}
 function clean(body) {
   const out = {};
   for (const [k, v] of Object.entries(body || {})) {
     if (QUIET.has(k) || !/^[a-zA-Z][a-zA-Z0-9_]{0,40}$/.test(k)) continue;
-    if (typeof v === "string") out[k] = v.slice(0, 5000);
-    else if (typeof v === "number" || typeof v === "boolean") out[k] = v;
+    const c = cleanVal(v, 0); if (c !== undefined) out[k] = c;
   }
   return out;
 }
@@ -137,7 +147,8 @@ const labelOf = d => d.title || d.item || d.name || "";
 const app = express();
 app.disable("x-powered-by");
 app.set("trust proxy", 1);
-app.use(express.json({ limit: "200kb" }));
+const jsonBody = express.json({ limit: "3mb" });
+app.use((req, res, next) => req.path === "/api/import" ? next() : jsonBody(req, res, next));
 app.use((req, res, next) => {
   res.set({ "X-Content-Type-Options": "nosniff", "Referrer-Policy": "same-origin", "X-Frame-Options": "SAMEORIGIN" });
   next();
