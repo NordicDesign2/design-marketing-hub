@@ -262,10 +262,12 @@ app.put("/api/users/:id", auth, admin, (req, res) => {
 });
 
 // Optional one-off import of a JSON backup copied from the hub's Studio tools page (admin only)
-app.post("/api/import", auth, admin, express.json({ limit: "5mb" }), (req, res) => {
+app.post("/api/import", auth, admin, express.json({ limit: "25mb" }), (req, res) => {
   let n = 0;
   for (const col of COLS) for (const d of (req.body?.[col] || [])) {
     const id = String(d.id || uid()), body = clean(d), t = d.updatedAt || now();
+    // Files stored inside claude.ai (/_blob/...) do not exist here, so drop those links.
+    for (const [k, v] of Object.entries(body)) if (typeof v === "string" && v.startsWith("/_blob/")) { body[k] = ""; if (typeof body[k + "Name"] === "string") body[k + "Name"] = ""; }
     db.prepare("INSERT OR REPLACE INTO docs (col,id,data,created_at,created_by,updated_at,updated_by) VALUES (?,?,?,?,?,?,?)").run(col, id, JSON.stringify(body), d.createdAt || t, req.user.id, t, req.user.id);
     n++;
   }
