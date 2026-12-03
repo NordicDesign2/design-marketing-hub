@@ -459,3 +459,11 @@ table.ti-table td{padding:5px 12px;line-height:1.35}table.ti-table .btn.small{pa
   #print-todo .pt-lines div{border-bottom:.5pt solid #ccc;height:18pt}
   @page{margin:14mm}
 }
+/* Menu areas in soft Nordic Health colours */
+.nav-sec{background:color-mix(in srgb,var(--g) 7%,transparent);border-radius:12px;padding:2px 6px 6px;margin:0 0 8px}
+.nav-sec.nav-top{background:none;padding:0 6px}
+.nav-sec .nav-group{color:color-mix(in srgb,var(--g) 80%,#000);padding:12px 10px 6px}
+.nav-sec .nav-link .dot{background:color-mix(in srgb,var(--g) 45%,#fff)}
+.nav-sec .nav-link:hover{background:color-mix(in srgb,var(--g) 12%,transparent)}
+.nav-sec .nav-link.on{background:color-mix(in srgb,var(--g) 18%,#fff);color:color-mix(in srgb,var(--g) 75%,#000)}
+.nav-sec .nav-link.on .dot{background:var(--g)}

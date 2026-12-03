@@ -65,11 +65,12 @@ function renderNav() {
     if (kind === "team" && !isTeam) return ""; if (kind === "own" && isTeam) return "";
     const vis = items.filter(([v]) => allowed(v) && !(kind === "res" && v === "customers" && role() !== "customer"));
     if (!vis.length) return "";
-    return (g ? `<div class="nav-group">${esc(g)}</div>` : "") + vis.map(([v, label]) => {
+    const NH = { "Your page": "#0078c0", Work: "#00a8a8", "Events & materials": "#e87030", Resources: "#209848", "Team views": "#702868", Admin: "#d02058" };
+    return `<div class="nav-sec${g ? "" : " nav-top"}" style="--g:${NH[g] || "var(--accent)"}">` + (g ? `<div class="nav-group">${esc(g)}</div>` : "") + vis.map(([v, label]) => {
       const [n, hot] = counts(v);
       const tip = n ? (COUNT_TIPS[v] || "").replace("{n}", n) + (hot && HOT_TIPS[v] ? " " + HOT_TIPS[v] : "") : "";
       return `<a class="nav-link${state.view === v || ({ audit: "stock", tws: role() === "translator" ? "translator" : "translations" })[state.view] === v ? " on" : ""}" href="#${v}"${tip ? ` title="${esc(tip)}"` : ""}><span class="dot"></span>${esc(label)}${n ? `<span class="count${hot ? " hot" : ""}" aria-label="${esc(tip)}">${n}</span>` : ""}</a>`;
-    }).join("");
+    }).join("") + `</div>`;
   }).join("");
   const me = $("#me");
   if (S.mode === "api") {
