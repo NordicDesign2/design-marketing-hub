@@ -344,7 +344,7 @@ app.post("/api/import", auth, admin, express.json({ limit: "25mb" }), (req, res)
   res.json({ imported: n });
 });
 
-/* Event speakers. The full list (every bio version) and the high-resolution headshots are for signed-in
+/* Speakers and Educators. The full list (every bio version) and the high-resolution headshots are for signed-in
    colleagues only. Without a sign-in you get each speaker's card details and just the bio picked for practitioners. */
 const SPEAKERS_FILE = path.join(__dirname, "private", "speakers.json");
 let speakersCache = null;
@@ -373,7 +373,9 @@ app.get("/speakers/hires/:file", (req, res) => {
   res.download(full);
 });
 
-app.use(express.static(path.join(__dirname, "public"), { extensions: ["html"], maxAge: "1h" }));
+// Pages, scripts and styles are re-checked on every visit (so updates show straight away); pictures and PDFs are kept for an hour
+app.use(express.static(path.join(__dirname, "public"), { extensions: ["html"], maxAge: "1h",
+  setHeaders: (res, file) => { if (/\.(html|js|css|json)$/.test(file)) res.setHeader("Cache-Control", "no-cache"); } }));
 app.use((req, res) => res.status(404).sendFile(path.join(__dirname, "public", "index.html")));
 
 app.listen(PORT, () => console.log(`Hub running on port ${PORT}`));
