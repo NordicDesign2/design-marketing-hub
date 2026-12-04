@@ -1,0 +1,6 @@
+public/vendor/
+public/cat/
+public/data/
+private/
+node_modules/
+package-lock.json
