@@ -1236,13 +1236,19 @@ V.speakers = () => {
   const isGone = s => !!spkDoc(s.id).removed;
   const removed = SPK.filter(isGone);
   const sorted = SPK.filter(s => !isGone(s)).sort((a, b) => (a.last || a.name).localeCompare(b.last || b.name, "en"));
+  const fold = t => String(t).normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/æ/gi, "ae").replace(/ø/gi, "o").toUpperCase();
+  const letterOf = s => fold(s.last || s.name).charAt(0);
   const card = (s, grp) => { const both = spkGroups(s).length > 1, guess = !(spkDoc(s.id).groups || []).length;
-    return `<button class="spk" data-spk="${esc(s.id)}"><img src="${esc(spkImg(s))}" alt="" loading="lazy"><span><b>${esc(s.name)}</b>${s.post ? ` <small>${esc(s.post)}</small>` : ""}<i>${esc(s.card || spkTitle(s))}</i>${!isPrac() && (both || guess) ? `<span class="tags">${both ? `<em class="chip">${grp === "nordic" ? "Also a guest speaker" : "Also Nordic Group"}</em>` : ""}${guess && !isPrac() ? `<em class="chip muted" title="Worked out from their job title. Open the speaker to confirm.">Section not confirmed</em>` : ""}</span>` : ""}</span></button>`; };
-  const bar = `<div class="row" style="margin:0 0 18px;gap:10px;flex-wrap:wrap"><input id="spk-q" type="search" placeholder="Search by name, role or organisation" value="${esc(state.spkQ || "")}" style="max-width:420px">
-    <div class="seg">${[["", "Everyone"], ["nordic", "Nordic Group"], ["guest", "Guest speakers"]].map(([k, l]) => `<button class="btn ${g === k ? "primary" : "ghost"}" data-spkg="${k}">${l}</button>`).join("")}</div></div>`;
-  const sections = SPK_GROUPS.filter(([k]) => !g || g === k).map(([k, h, sub]) => { const list = sorted.filter(s => spkGroups(s).includes(k) && match(s));
-    return `<section style="margin-bottom:34px"><h2 style="margin-bottom:2px">${h} <small class="muted">${list.length}</small></h2><p class="muted small" style="margin:0 0 14px">${sub}</p>${list.length ? `<div class="spk-grid">${list.map(s => card(s, k)).join("")}</div>` : `<div class="empty">No one matches.</div>`}</section>`; }).join("");
-  const bin = !isPrac() && isHubAdmin() && removed.length ? `<details class="card" style="margin-top:10px"><summary><b>Deleted speakers</b> <small class="muted">${removed.length} · only you can see these</small></summary>
+    return `<button class="spkc" data-spk="${esc(s.id)}"><img class="av" src="${esc(spkImg(s))}" alt="" loading="lazy"><span><h3>${esc(s.name)}${s.post ? ` <small>${esc(s.post)}</small>` : ""}</h3><p>${esc(s.card || spkTitle(s))}</p>${!isPrac() && (both || guess) ? `<span class="tags">${both ? `<em class="chip">${grp === "nordic" ? "Also a guest speaker" : "Also Nordic Group"}</em>` : ""}${guess ? `<em class="chip muted" title="Worked out from their job title. Open the speaker to confirm.">Section not confirmed</em>` : ""}</span>` : ""}</span></button>`; };
+  const shown = SPK_GROUPS.filter(([k]) => !g || g === k).map(([k, h, sub]) => [k, h, sub, sorted.filter(s => spkGroups(s).includes(k) && match(s))]);
+  const used = new Set(shown.flatMap(([, , , list]) => list.map(letterOf)));
+  const total = new Set(shown.flatMap(([, , , list]) => list.map(s => s.id))).size;
+  const bar = `<div class="spk-panel"><input id="spk-q" type="search" placeholder="Search by name, role or organisation" value="${esc(state.spkQ || "")}" aria-label="Search speakers"><span class="count">${total} ${total === 1 ? "speaker" : "speakers"}</span>
+    <div class="seg">${[["", "Everyone"], ["nordic", "Nordic Group"], ["guest", "Guest speakers"]].map(([k, l]) => `<button class="btn ${g === k ? "primary" : "ghost"}" data-spkg="${k}">${l}</button>`).join("")}</div></div>
+    <nav class="spk-az" aria-label="Jump to letter">${"ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("").map(L => `<button data-spkaz="${L}"${used.has(L) ? "" : " disabled"}>${L}</button>`).join("")}</nav>`;
+  const sections = shown.map(([k, h, sub, list]) => { const by = {}; for (const s of list) (by[letterOf(s)] = by[letterOf(s)] || []).push(s);
+    return `<section class="spk-sec"><h2 class="spk-sech">${h} <small>${list.length}</small></h2><p class="muted small" style="margin:2px 0 0">${sub}</p>${list.length ? `<div class="spk-list">${Object.keys(by).sort().map(L => `<div class="spk-group" id="spk-${k}-${L}"><h2>${L}</h2>${by[L].map(s => card(s, k)).join("")}</div>`).join("")}</div>` : `<div class="empty">No one matches.</div>`}</section>`; }).join("");
+  const bin = !isPrac() && isHubAdmin() && removed.length ? `<details class="card" style="margin-top:22px"><summary><b>Deleted speakers</b> <small class="muted">${removed.length} · only you can see these</small></summary>
     <ul class="spk-dl">${removed.map(s => `<li><span><b>${esc(s.name)}</b> <small class="muted">deleted ${esc(fmtDateY(spkDoc(s.id).removedAt))}</small></span><span class="row"><button class="btn ghost" data-spkrestore="${esc(s.id)}">Restore</button></span></li>`).join("")}</ul></details>` : "";
   return head + bar + sections + bin;
 };
@@ -1254,7 +1260,7 @@ function openSpeaker(id) {
   const archived = (s.archived || []).map(b => ({ ...b, fixed: true })).concat((d.archived || []).map(b => ({ ...b, fromHub: true })),
     (d.archivedIds || []).map(a => { const b = fileBios.find(x => x.id === a.id); return b && { ...b, archivedAt: a.archivedAt, fromFile: true }; }).filter(Boolean));
   const fileName = (b) => `${s.name} - ${b.label}, ${words(b.text)} words.txt`.replace(/[\\/:*?"<>|]/g, "");
-  openDrawer(s.name, `<div class="spk-head"><img src="${esc(shot)}" alt=""><div><b>${esc(s.name)}</b>${s.post ? `<br><small>${esc(s.post)}</small>` : ""}<p class="muted small" style="margin:6px 0 0">${esc(spkTitle(s))}</p></div></div>
+  openDrawer(s.name, `<div class="spk-head"><img class="av" src="${esc(shot)}" alt=""><div><h2>${esc(s.name)}</h2>${s.post ? `<p class="post">${esc(s.post)}</p>` : ""}<p>${esc(spkTitle(s))}</p></div></div>
     ${pubs.map(b => `${pubs.length > 1 ? `<h4 style="margin:16px 0 4px">${esc(SPK_LANG[b.lang] || "")}</h4>` : ""}<div class="spk-bio">${paras(b.text)}</div>`).join("")}
     ${team ? `<section class="card tint" style="margin-top:20px"><h3>For Nordic colleagues</h3><p class="small muted">Practitioners don't see this part.${pubId ? "" : ` They see ${esc(s.bioLabel ? s.bioLabel.split(" (")[0] : "the full biography")}.`}</p>
       <ul class="spk-dl">${bios.slice().sort((x, y) => words(y.text) - words(x.text)).map(b => `<li><span><b>${esc(b.label)}, ${words(b.text)} words</b>${b.lang !== "en" ? ` <small class="muted">${esc(SPK_LANG[b.lang] || b.lang)}</small>` : ""}${(pubId ? pubId === b.id : b.orig) ? ` <em class="wc">practitioners see this</em>` : ""}</span>
@@ -1902,6 +1908,7 @@ document.addEventListener("click", async e => {
     t.disabled = true; try { const r = await fetch("/api/import", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || "failed"); toast(`Brought in ${j.imported} items`); setTimeout(() => location.reload(), 1200); } catch (err) { toast("Couldn't bring it in: " + (err.message || "try again")); t.disabled = false; } return; }
   const sr = t.closest("[data-spkrestore]"); if (sr) { const sp0 = (SPK || []).find(x => x.id === sr.dataset.spkrestore); await guard(S.save("speakers", { id: sr.dataset.spkrestore, removed: false, removedAt: "" }, "Restored speaker " + (sp0 ? sp0.name : "")), "Restored"); render(); return; }
   const sp = t.closest("[data-spk]"); if (sp) { openSpeaker(sp.dataset.spk); return; }
+  const saz = t.closest("[data-spkaz]"); if (saz) { const el = document.querySelector(`.spk-group[id$="-${saz.dataset.spkaz}"]`); if (el) el.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" }); return; }
   const spg = t.closest("[data-spkg]"); if (spg) { state.spkG = spg.dataset.spkg; render(); return; }
   if (t.id === "copy-speakers") { const link = location.origin + location.pathname + "#speakers"; try { await navigator.clipboard.writeText(link); toast("Link copied: " + link); } catch (err) { prompt("Copy this link:", link); } return; }
   if (t.id === "copy-prac") { const link = location.origin + location.pathname + "#customers"; try { await navigator.clipboard.writeText(link); toast("Link copied: " + link); } catch (err) { prompt("Copy this link:", link); } return; }
