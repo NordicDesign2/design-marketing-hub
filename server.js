@@ -274,7 +274,7 @@ app.get("/api/public/resources", (req, res) => {
 // Extra bio versions and headshot downloads stay for signed-in colleagues.
 app.get("/api/public/speakers", (req, res) => {
   const items = db.prepare("SELECT * FROM docs WHERE col = 'speakers'").all().map(rowOut)
-    .map(({ id, groups, pub, headshot }) => ({ id, groups: Array.isArray(groups) ? groups : [], pub: pub && pub.text ? { label: pub.label, lang: pub.lang, text: pub.text } : null, headshot: typeof headshot === "string" ? headshot : "" }));
+    .map(({ id, groups, pub }) => ({ id, groups: Array.isArray(groups) ? groups : [], pub: pub && pub.text ? { label: pub.label, lang: pub.lang, text: pub.text } : null }));
   res.json({ items });
 });
 
@@ -342,6 +342,35 @@ app.post("/api/import", auth, admin, express.json({ limit: "25mb" }), (req, res)
   }
   log(req.user, "import", "import", "Backup import", "created", [], `${n} records`);
   res.json({ imported: n });
+});
+
+/* Event speakers. The full list (every bio version) and the high-resolution headshots are for signed-in
+   colleagues only. Without a sign-in you get each speaker's card details and just the bio picked for practitioners. */
+const SPEAKERS_FILE = path.join(__dirname, "private", "speakers.json");
+let speakersCache = null;
+const speakersAll = () => speakersCache || (speakersCache = JSON.parse(fs.readFileSync(SPEAKERS_FILE, "utf8")));
+function speakersPublic() {
+  const picked = new Map(db.prepare("SELECT * FROM docs WHERE col = 'speakers'").all().map(rowOut).map(d => [d.id, d]));
+  return speakersAll().map(s => {
+    const d = picked.get(s.id) || {}, { id, name, first, last, post, role, img, card } = s;
+    let bio = s.bio || {};
+    if (d.pub && d.pub.text) bio = { [d.pub.lang || "en"]: String(d.pub.text).split(/\n\s*\n/) };
+    else if (s.publicBio && s.publicBio.startsWith("orig-") && bio[s.publicBio.slice(5)]) bio = { [s.publicBio.slice(5)]: bio[s.publicBio.slice(5)] };
+    else if (s.publicBio) { const b = (s.bios || []).find(x => x.id === s.publicBio); if (b) bio = { [b.lang || "en"]: String(b.text).split(/\n\s*\n/) }; }
+    return { id, name, first, last, post, role, img, card, bio };
+  });
+}
+app.get("/speakers/speakers.json", (req, res) => {
+  const u = readSession(req);
+  res.set("Cache-Control", "no-store");
+  res.json(u && u.active ? speakersAll() : speakersPublic());
+});
+app.get("/speakers/hires/:file", (req, res) => {
+  const u = readSession(req);
+  if (!u || !u.active) return res.status(401).send("Please sign in to the hub to download headshots.");
+  const f = path.basename(req.params.file), full = path.join(__dirname, "private", "speakers-hires", f);
+  if (!fs.existsSync(full)) return res.status(404).send("Not found");
+  res.download(full);
 });
 
 app.use(express.static(path.join(__dirname, "public"), { extensions: ["html"], maxAge: "1h" }));

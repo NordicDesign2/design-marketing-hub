@@ -1209,7 +1209,8 @@ const spkDoc = id => (isPrac() ? (spkPub || []) : (D.speakers || [])).find(x => 
 const spkGuess = s => /nordic|dnalife/i.test([s.card, s.post, (s.role || {}).en].join(" ")) ? "nordic" : "guest";
 const spkGroups = s => { const g = spkDoc(s.id).groups; return g && g.length ? g : [spkGuess(s)]; };
 const spkTitle = s => (s.role || {}).en || s.card || "";
-const spkImg = s => { const h = spkDoc(s.id).headshot; return h && safeUrl(h) ? h : "speakers/" + s.img; };
+// The round picture is always the small web image; full-size headshots are a download for colleagues only
+const spkImg = s => "speakers/" + s.img;
 const words = t => (String(t).match(/\S+/g) || []).length;
 // Every bio version: the original text (one per language) plus any the team has added
 function spkBios(s) {
