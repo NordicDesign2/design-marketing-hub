@@ -1213,14 +1213,15 @@ const spkImg = s => { const h = spkDoc(s.id).headshot; return h && safeUrl(h) ? 
 const words = t => (String(t).match(/\S+/g) || []).length;
 // Every bio version: the original text (one per language) plus any the team has added
 function spkBios(s) {
-  const out = Object.entries(s.bio || {}).map(([l, p]) => ({ id: "orig-" + l, label: "Full biography" + (l !== "en" ? ` (${SPK_LANG[l] || l})` : ""), lang: l, text: p.join("\n\n"), orig: true }));
-  return out.concat((spkDoc(s.id).bios || []).map(b => ({ ...b, lang: b.lang || "en" })));
+  const out = Object.entries(s.bio || {}).map(([l, p]) => ({ id: "orig-" + l, label: (l === "en" && s.bioLabel) || (s.bioLabels || {})[l] || "Full biography" + (l !== "en" ? ` (${SPK_LANG[l] || l})` : ""), lang: l, text: p.join("\n\n"), orig: true }));
+  // Versions kept with the speaker list (s.bios), then any the team has added in the hub
+  return out.concat((s.bios || []).map(b => ({ ...b, lang: b.lang || "en", fixed: true })), (spkDoc(s.id).bios || []).map(b => ({ ...b, lang: b.lang || "en" })));
 }
 // The bio practitioners see. Without a choice: the original bio, in every language it has.
 function spkPublicBios(s) {
   const d = spkDoc(s.id);
   if (isPrac() && d.pub) return [d.pub];
-  const all = spkBios(s), pick = d.publicBio && all.find(b => b.id === d.publicBio);
+  const all = spkBios(s), pid = d.publicBio || s.publicBio || "", pick = pid && all.find(b => b.id === pid);
   return pick ? [pick] : all.filter(b => b.orig);
 }
 const paras = t => String(t).split(/\n\s*\n/).map(p => `<p>${esc(p.trim())}</p>`).join("");
@@ -1242,17 +1243,17 @@ V.speakers = () => {
 function openSpeaker(id) {
   const s = (SPK || []).find(x => x.id === id); if (!s) return;
   const d = spkDoc(s.id), team = !isPrac(), edit = team && canW() && isTeam();
-  const shot = spkImg(s), bios = spkBios(s), pubs = spkPublicBios(s), pubId = d.publicBio || "";
+  const shot = spkImg(s), pubIdDefault = s.publicBio || "", hires = d.headshot && safeUrl(d.headshot) ? d.headshot : s.headshot ? "speakers/" + s.headshot : shot, bios = spkBios(s), pubs = spkPublicBios(s), pubId = d.publicBio || s.publicBio || "";
   const fileName = (b) => `${s.name} - ${b.label}.txt`.replace(/[\\/:*?"<>|]/g, "");
   openDrawer(s.name, `<div class="spk-head"><img src="${esc(shot)}" alt=""><div><b>${esc(s.name)}</b>${s.post ? `<br><small>${esc(s.post)}</small>` : ""}<p class="muted small" style="margin:6px 0 0">${esc(spkTitle(s))}</p></div></div>
     ${pubs.map(b => `${pubs.length > 1 ? `<h4 style="margin:16px 0 4px">${esc(SPK_LANG[b.lang] || "")}</h4>` : ""}<div class="spk-bio">${paras(b.text)}</div>`).join("")}
-    ${team ? `<section class="card tint" style="margin-top:20px"><h3>For Nordic colleagues</h3><p class="small muted">Practitioners don't see this part.${pubId ? "" : " They see the full biography."}</p>
+    ${team ? `<section class="card tint" style="margin-top:20px"><h3>For Nordic colleagues</h3><p class="small muted">Practitioners don't see this part.${pubId ? "" : ` They see ${esc(s.bioLabel ? s.bioLabel.split(" (")[0] : "the full biography")}.`}</p>
       <ul class="spk-dl">${bios.map(b => `<li><span><b>${esc(b.label)}</b> <small class="muted">${words(b.text)} words${b.lang !== "en" ? " · " + esc(SPK_LANG[b.lang] || b.lang) : ""}${(pubId ? pubId === b.id : b.orig) ? " · practitioners see this" : ""}</small></span>
-        <span class="row"><button class="btn ghost" data-spkcopy="${esc(b.id)}">Copy</button><button class="btn ghost" data-spkdl="${esc(b.id)}">Download</button>${edit && !b.orig ? `<button class="btn ghost" data-spkdel="${esc(b.id)}" aria-label="Remove ${esc(b.label)}">Remove</button>` : ""}</span></li>`).join("")}
-        <li><span><b>Headshot</b> <small class="muted">${d.headshot ? esc(d.headshotName || "latest upload") : "web size, 320 × 320 px"}</small></span><span class="row"><a class="btn ghost" href="${esc(shot)}" download="${esc(s.name)} headshot.jpg">Download</a></span></li></ul></section>` : ""}
+        <span class="row"><button class="btn ghost" data-spkcopy="${esc(b.id)}">Copy</button><button class="btn ghost" data-spkdl="${esc(b.id)}">Download</button>${edit && !b.orig && !b.fixed ? `<button class="btn ghost" data-spkdel="${esc(b.id)}" aria-label="Remove ${esc(b.label)}">Remove</button>` : ""}</span></li>`).join("")}
+        <li><span><b>Headshot</b> <small class="muted">${d.headshot ? esc(d.headshotName || "latest upload") : s.headshot ? esc(s.headshotName || "high resolution") : "web size only, 320 × 320 px"}</small></span><span class="row"><a class="btn ghost" href="${esc(hires)}" download="${esc(s.name)} headshot.jpg">Download</a></span></li></ul></section>` : ""}
     ${edit ? `<form class="card" id="spk-form" style="margin-top:16px"><h3>Change this speaker</h3>
       <fieldset style="border:0;padding:0;margin:0 0 12px"><legend class="small"><b>Show them under</b></legend>${SPK_GROUPS.map(([k, h]) => `<label style="flex-direction:row;gap:8px;align-items:center"><input type="checkbox" name="grp" value="${k}"${spkGroups(s).includes(k) ? " checked" : ""} style="width:20px;height:20px"> ${h}</label>`).join("")}</fieldset>
-      <label>Bio practitioners see<select name="publicBio"><option value="">Full biography${Object.keys(s.bio || {}).length > 1 ? " (all languages)" : ""}</option>${bios.filter(b => !(b.orig && b.lang === "en" && Object.keys(s.bio || {}).length === 1)).map(b => `<option value="${esc(b.id)}"${pubId === b.id ? " selected" : ""}>${esc(b.label)}</option>`).join("")}</select></label>
+      <label>Bio practitioners see<select name="publicBio"><option value="">${Object.keys(s.bio || {}).length > 1 ? "Original bio in every language" : esc(s.bioLabel || "Full biography")}</option>${bios.filter(b => !(b.orig && b.lang === "en" && Object.keys(s.bio || {}).length === 1)).map(b => `<option value="${esc(b.id)}"${pubId === b.id ? " selected" : ""}>${esc(b.label)}</option>`).join("")}</select></label>
       <details style="margin:12px 0"><summary><b>Add a bio version</b> (short, medium, for a programme…)</summary>
         <label>Name<input name="nlabel" placeholder="For example: Short bio, 50 words"></label>
         <label>Language<select name="nlang">${Object.entries(SPK_LANG).map(([k, l]) => `<option value="${k}">${l}</option>`).join("")}</select></label>
