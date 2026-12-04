@@ -1278,7 +1278,9 @@ function openSpeaker(id) {
       <label class="small">or upload one<input name="shotfile" type="file" accept="image/*"></label>
       <div class="row" style="margin-top:10px;justify-content:space-between"><button class="btn primary">Save</button>${isHubAdmin() ? `<button type="button" class="btn ghost danger" data-spkremove="${esc(s.id)}">Delete speaker</button>` : ""}</div></form>` : ""}`, body => {
     const byId = k => bios.find(b => b.id === k) || archived.find(b => b.id === k);
-    body.addEventListener("click", async e => { const t = e.target;
+    // One handler per open speaker: assigning (not adding) replaces the previous speaker's handler,
+    // so a click can never act on a speaker opened earlier
+    body.onclick = async e => { const t = e.target;
       if (t.dataset.spkcopy) { try { await navigator.clipboard.writeText(byId(t.dataset.spkcopy).text); toast("Bio copied"); } catch (err) { toast("Couldn't copy here"); } }
       if (t.dataset.spkdl) { const b = byId(t.dataset.spkdl); const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([s.name + "\n" + spkTitle(s) + "\n\n" + b.text + "\n"], { type: "text/plain;charset=utf-8" })); a.download = fileName(b); document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500); }
       if (t.dataset.spkdel) { const bid = t.dataset.spkdel, target = bios.find(b => b.id === bid);
@@ -1292,8 +1294,8 @@ function openSpeaker(id) {
       if (t.dataset.spkunarch) { if ((d.archivedIds || []).some(a => a.id === t.dataset.spkunarch)) { await guard(S.save("speakers", { id: s.id, archivedIds: d.archivedIds.filter(a => a.id !== t.dataset.spkunarch) }, "Brought back a bio for " + s.name), "Back in the list"); openSpeaker(s.id); return; }
         const back = (d.archived || []).find(b => b.id === t.dataset.spkunarch); if (!back) return; const { archivedAt, ...b } = back;
         await guard(S.save("speakers", { id: s.id, bios: (d.bios || []).concat([b]), archived: (d.archived || []).filter(x => x.id !== b.id) }, "Brought back a bio for " + s.name), "Back in the list"); openSpeaker(s.id); }
-    });
-    const f = body.querySelector("#spk-form"); if (!f) return null;
+    };
+    const f = body.querySelector("#spk-form"); if (!f) return () => { body.onclick = null; };
     f.onsubmit = async e => { e.preventDefault(); const v = n => f.querySelector(`[name="${n}"]`);
       const groups = [...f.querySelectorAll('[name="grp"]:checked')].map(x => x.value);
       if (!groups.length) { toast("Tick at least one section"); return; }
@@ -1306,7 +1308,7 @@ function openSpeaker(id) {
       const all = bios.concat(doc.bios.filter(b => !bios.some(x => x.id === b.id))), pick = doc.publicBio && all.find(b => b.id === doc.publicBio);
       doc.pub = pick ? { label: pick.label, lang: pick.lang, text: pick.text } : null;
       await guard(S.save("speakers", doc, "Updated speaker " + s.name), "Saved"); openSpeaker(s.id); };
-    return null; });
+    return () => { body.onclick = null; }; });
 }
 V.signature = () => { const url = safeUrl(C.links.signature);
   return `<div class="spread" style="margin-bottom:14px">${title("Email", "signature", "Fill in your details, pick your brand, and copy a ready-made signature straight into Gmail. The preview updates as you type.")}<a class="btn ghost" href="${esc(url)}" target="_blank" rel="noopener">Open full screen ↗</a></div>` +
