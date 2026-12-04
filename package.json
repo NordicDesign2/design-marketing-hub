@@ -5,7 +5,8 @@
   "description": "Design & Marketing Hub for Nordic Group: design jobs, requests, print log, stock and portals for sales, warehouse and practitioners.",
   "main": "server.js",
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "dev": "node --env-file-if-exists=.env --watch server.js"
   },
   "engines": {
     "node": ">=22.13"
