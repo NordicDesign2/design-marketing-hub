@@ -485,3 +485,8 @@ button.stat{border:0;background:none;font:inherit;text-align:left;cursor:pointer
 .spk-dl{list-style:none;padding:0;margin:10px 0 0}
 .spk-dl li{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--line);flex-wrap:wrap}
 .spk-arch{display:block!important}.spk-arch summary{cursor:pointer;padding:2px 0}.spk-arch .spk-dl{margin-left:12px}
+.spk-dl em.wc{font-style:normal;font-weight:600;font-size:.8em;background:color-mix(in srgb,var(--accent) 12%,var(--paper));color:var(--accent);border-radius:999px;padding:2px 9px;margin-right:6px;white-space:nowrap}
+.spk-dl li{flex-wrap:nowrap;align-items:flex-start}
+.spk-dl li>span:first-child{flex:1;min-width:0}
+.spk-dl li>span.row{flex:none;flex-wrap:nowrap}
+.spk-dl li.spk-arch>details{flex:1}

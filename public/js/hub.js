@@ -45,7 +45,7 @@ const NAV = [
   ["Your page", [["sales", "Practitioner Support"], ["warehouse", "Packing and dispatch"], ["translator", "Your translations"]], "own"],
   ["Work", [["requests", "Requests"], ["jobs", "Design jobs"], ["social", "Social media"], ["translations", "Translations"]]],
   ["Events & materials", [["events", "Events"], ["materials", "Materials catalogue"], ["print", "Print"]]],
-  ["Resources", [["customers", "Materials to download"], ["instructions", "Test kit instructions"], ["speakers", "Event speakers"], ["signature", "Email signature"], ["tools", "Links"]], "res"],
+  ["Resources", [["customers", "Materials to download"], ["instructions", "Test kit instructions"], ["speakers", "Speakers and Educators"], ["signature", "Email signature"], ["tools", "Links"]], "res"],
   ["Team views", [["sales", "Practitioner Support"], ["warehouse", "Warehouse"], ["customers", "Practitioners"], ["translator", "Translators"]], "team"],
   ["Admin", [["people", "People and passwords"]]],
 ];
@@ -1192,7 +1192,7 @@ function mailCopy(v) {
 }
 
 /* Email signature (the Nordic Signature Studio, part of the hub) */
-/* ── Event speakers ───────────────────────────────
+/* ── Speakers and Educators ───────────────────────────────
    Speaker text and photos come from speakers/speakers.json. What the team adds (which section,
    extra bio versions, the bio practitioners see, a newer headshot) is kept in the "speakers" collection. */
 let SPK = null, spkPub = null, spkLoading = false;
@@ -1228,7 +1228,7 @@ function spkPublicBios(s) {
 const paras = t => String(t).split(/\n\s*\n/).map(p => `<p>${esc(p.trim())}</p>`).join("");
 V.speakers = () => {
   loadSpeakers();
-  const head = `<div class="spread" style="margin-bottom:14px">${title("Event", "speakers", isPrac() ? "The practitioners and experts who present at our education events. Select a speaker to read their bio." : "Everyone who speaks at our education events. Select a speaker for their bio" + (isPrac() ? "." : ", and to download bios of different lengths and their headshot."))}<button class="btn ghost" id="copy-speakers">Copy link to this page</button></div>`;
+  const head = `<div class="spread" style="margin-bottom:14px">${title("Speakers and", "Educators", isPrac() ? "The practitioners and experts who present at our education events. Select a speaker to read their bio." : "Everyone who speaks at our education events. Select a speaker for their bio" + (isPrac() ? "." : ", and to download bios of different lengths and their headshot."))}<button class="btn ghost" id="copy-speakers">Copy link to this page</button></div>`;
   if (!SPK) return head + `<p class="muted">Loading speakers…</p>`;
   const q = (state.spkQ || "").toLowerCase(), g = state.spkG || "";
   const match = s => !q || [s.name, s.post, s.card, spkTitle(s)].join(" ").toLowerCase().includes(q);
@@ -1246,17 +1246,17 @@ function openSpeaker(id) {
   const d = spkDoc(s.id), team = !isPrac(), edit = team && canW() && isTeam();
   const shot = spkImg(s), pubIdDefault = s.publicBio || "", hires = d.headshot && safeUrl(d.headshot) ? d.headshot : s.headshot ? "speakers/" + s.headshot : shot, bios = spkBios(s), pubs = spkPublicBios(s), pubId = d.publicBio || s.publicBio || "";
   const archived = (s.archived || []).map(b => ({ ...b, fixed: true })).concat((d.archived || []).map(b => ({ ...b, fromHub: true })));
-  const fileName = (b) => `${s.name} - ${b.label}.txt`.replace(/[\\/:*?"<>|]/g, "");
+  const fileName = (b) => `${s.name} - ${b.label}, ${words(b.text)} words.txt`.replace(/[\\/:*?"<>|]/g, "");
   openDrawer(s.name, `<div class="spk-head"><img src="${esc(shot)}" alt=""><div><b>${esc(s.name)}</b>${s.post ? `<br><small>${esc(s.post)}</small>` : ""}<p class="muted small" style="margin:6px 0 0">${esc(spkTitle(s))}</p></div></div>
     ${pubs.map(b => `${pubs.length > 1 ? `<h4 style="margin:16px 0 4px">${esc(SPK_LANG[b.lang] || "")}</h4>` : ""}<div class="spk-bio">${paras(b.text)}</div>`).join("")}
     ${team ? `<section class="card tint" style="margin-top:20px"><h3>For Nordic colleagues</h3><p class="small muted">Practitioners don't see this part.${pubId ? "" : ` They see ${esc(s.bioLabel ? s.bioLabel.split(" (")[0] : "the full biography")}.`}</p>
-      <ul class="spk-dl">${bios.map(b => `<li><span><b>${esc(b.label)}</b> <small class="muted">${words(b.text)} words${b.lang !== "en" ? " · " + esc(SPK_LANG[b.lang] || b.lang) : ""}${(pubId ? pubId === b.id : b.orig) ? " · practitioners see this" : ""}</small></span>
+      <ul class="spk-dl">${bios.slice().sort((x, y) => words(y.text) - words(x.text)).map(b => `<li><span><b>${esc(b.label)}, ${words(b.text)} words</b>${b.lang !== "en" ? ` <small class="muted">${esc(SPK_LANG[b.lang] || b.lang)}</small>` : ""}${(pubId ? pubId === b.id : b.orig) ? ` <em class="wc">practitioners see this</em>` : ""}</span>
         <span class="row"><button class="btn ghost" data-spkcopy="${esc(b.id)}">Copy</button><button class="btn ghost" data-spkdl="${esc(b.id)}">Download</button>${edit && !b.orig && !b.fixed ? `<button class="btn ghost" data-spkdel="${esc(b.id)}" aria-label="Archive ${esc(b.label)}">Archive</button>` : ""}</span></li>`).join("")}
-        ${archived.length ? `<li class="spk-arch"><details><summary><b>Archive</b> <small class="muted">${archived.length} older ${archived.length > 1 ? "bios" : "bio"}, kept for reference</small></summary><ul class="spk-dl">${archived.map(b => `<li><span><b>${esc(b.label)}</b> <small class="muted">${words(b.text)} words${b.lang !== "en" ? " · " + esc(SPK_LANG[b.lang] || b.lang) : ""}${b.archivedAt ? " · archived " + esc(fmtDateY(b.archivedAt)) : ""}</small></span><span class="row"><button class="btn ghost" data-spkcopy="${esc(b.id)}">Copy</button><button class="btn ghost" data-spkdl="${esc(b.id)}">Download</button>${edit && b.fromHub ? `<button class="btn ghost" data-spkunarch="${esc(b.id)}">Bring back</button>` : ""}</span></li>`).join("")}</ul></details></li>` : ""}
+        ${archived.length ? `<li class="spk-arch"><details><summary><b>Archive</b> <small class="muted">${archived.length} older ${archived.length > 1 ? "bios" : "bio"}, kept for reference</small></summary><ul class="spk-dl">${archived.map(b => `<li><span><b>${esc(b.label)}, ${words(b.text)} words</b> <small class="muted">${b.lang !== "en" ? esc(SPK_LANG[b.lang] || b.lang) : ""}${b.archivedAt ? " · archived " + esc(fmtDateY(b.archivedAt)) : ""}</small></span><span class="row"><button class="btn ghost" data-spkcopy="${esc(b.id)}">Copy</button><button class="btn ghost" data-spkdl="${esc(b.id)}">Download</button>${edit && b.fromHub ? `<button class="btn ghost" data-spkunarch="${esc(b.id)}">Bring back</button>` : ""}</span></li>`).join("")}</ul></details></li>` : ""}
         <li><span><b>Headshot</b> <small class="muted">${d.headshot ? esc(d.headshotName || "latest upload") : s.headshot ? esc(s.headshotName || "high resolution") : "web size only, 320 × 320 px"}</small></span><span class="row"><a class="btn ghost" href="${esc(hires)}" download="${esc(s.name)} headshot.jpg">Download</a></span></li></ul></section>` : ""}
     ${edit ? `<form class="card" id="spk-form" style="margin-top:16px"><h3>Change this speaker</h3>
       <fieldset style="border:0;padding:0;margin:0 0 12px"><legend class="small"><b>Show them under</b></legend>${SPK_GROUPS.map(([k, h]) => `<label style="flex-direction:row;gap:8px;align-items:center"><input type="checkbox" name="grp" value="${k}"${spkGroups(s).includes(k) ? " checked" : ""} style="width:20px;height:20px"> ${h}</label>`).join("")}</fieldset>
-      <label>Bio practitioners see<select name="publicBio"><option value="">${Object.keys(s.bio || {}).length > 1 ? "Original bio in every language" : esc(s.bioLabel || "Full biography")}</option>${bios.filter(b => !(b.orig && b.lang === "en" && Object.keys(s.bio || {}).length === 1)).map(b => `<option value="${esc(b.id)}"${pubId === b.id ? " selected" : ""}>${esc(b.label)}</option>`).join("")}</select></label>
+      <label>Bio practitioners see<select name="publicBio"><option value="">${Object.keys(s.bio || {}).length > 1 ? "Original bio in every language" : esc(s.bioLabel || "Full biography")}</option>${bios.filter(b => !(b.orig && b.lang === "en" && Object.keys(s.bio || {}).length === 1)).map(b => `<option value="${esc(b.id)}"${pubId === b.id ? " selected" : ""}>${esc(b.label)}, ${words(b.text)} words</option>`).join("")}</select></label>
       <details style="margin:12px 0"><summary><b>Add a bio version</b> (short, medium, for a programme…)</summary>
         <label>Name<input name="nlabel" placeholder="For example: Short bio, 50 words"></label>
         <label>Language<select name="nlang">${Object.entries(SPK_LANG).map(([k, l]) => `<option value="${k}">${l}</option>`).join("")}</select></label>
@@ -1757,7 +1757,7 @@ function render() {
   state.view = v;
   renderNav();
   { const sb = $("#search"); if (sb) sb.hidden = role() === "customer"; }
-  const crumbs = { home: "Overview", events: "Events", materials: "Materials catalogue", speakers: "Event speakers", jobs: "Design jobs", social: "Social media", requests: "Requests", print: "Print", stock: "Materials catalogue", audit: "Stock take", translations: "Translations", instructions: "Test kit instructions", translator: "Your translations", tws: "Translation", activity: "Activity", tools: "Links", signature: "Email signature", sales: "Practitioner Support", warehouse: "Warehouse", customers: "Practitioner resources", people: "People" };
+  const crumbs = { home: "Overview", events: "Events", materials: "Materials catalogue", speakers: "Speakers and Educators", jobs: "Design jobs", social: "Social media", requests: "Requests", print: "Print", stock: "Materials catalogue", audit: "Stock take", translations: "Translations", instructions: "Test kit instructions", translator: "Your translations", tws: "Translation", activity: "Activity", tools: "Links", signature: "Email signature", sales: "Practitioner Support", warehouse: "Warehouse", customers: "Practitioner resources", people: "People" };
   $("#crumbs").textContent = `${C.org} · ${crumbs[v]}`;
   const scrollY = window.scrollY, focusId = document.activeElement && document.activeElement.id;
   if (!S.loaded && S.mode !== "api") { $("#view").innerHTML = `<p class="muted">${S.slow ? "The hub's data can't be reached yet. It will appear when the connection returns." : "Loading…"}</p>`; return; }
