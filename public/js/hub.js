@@ -1192,7 +1192,7 @@ function mailCopy(v) {
 }
 
 /* Email signature (the Nordic Signature Studio, part of the hub) */
-V.speakers = () => `<div class="spread" style="margin-bottom:14px">${title("Event", "speakers", "The practitioners and experts who present at our education events. Select a speaker to read their full bio.")}<a class="btn ghost" href="speakers/index.html" target="_blank" rel="noopener">Open full screen ↗</a></div><iframe class="embed" src="speakers/index.html?embed=1" title="Education event speakers"></iframe>`;
+V.speakers = () => `<div class="spread" style="margin-bottom:14px">${title("Event", "speakers", "The practitioners and experts who present at our education events. Select a speaker to read their full bio.")}<button class="btn ghost" id="copy-speakers">Copy link to this page</button></div><iframe class="embed" src="speakers/index.html?embed=1" title="Education event speakers"></iframe>`;
 V.signature = () => { const url = safeUrl(C.links.signature);
   return `<div class="spread" style="margin-bottom:14px">${title("Email", "signature", "Fill in your details, pick your brand, and copy a ready-made signature straight into Gmail. The preview updates as you type.")}<a class="btn ghost" href="${esc(url)}" target="_blank" rel="noopener">Open full screen ↗</a></div>` +
     (ownPage(url) ? `<iframe class="embed" src="${esc(url)}" title="Email signature studio" allow="clipboard-write"></iframe>` : tool(url, "pen", "Nordic Signature Studio", "Make your email signature."));
@@ -1791,6 +1791,7 @@ document.addEventListener("click", async e => {
     toast("Sent to the studio"); mailCopy(vals); return; }
   if (t.id === "restore") { const txt = (document.getElementById("restore-text") || {}).value || ""; let body; try { body = JSON.parse(txt); } catch (err) { toast("That doesn't look like a backup. Copy it again and paste the whole thing."); return; }
     t.disabled = true; try { const r = await fetch("/api/import", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || "failed"); toast(`Brought in ${j.imported} items`); setTimeout(() => location.reload(), 1200); } catch (err) { toast("Couldn't bring it in: " + (err.message || "try again")); t.disabled = false; } return; }
+  if (t.id === "copy-speakers") { const link = location.origin + location.pathname + "#speakers"; try { await navigator.clipboard.writeText(link); toast("Link copied: " + link); } catch (err) { prompt("Copy this link:", link); } return; }
   if (t.id === "copy-prac") { const link = location.origin + location.pathname + "#customers"; try { await navigator.clipboard.writeText(link); toast("Link copied: " + link); } catch (err) { prompt("Copy this link:", link); } return; }
   if (t.id === "backup") { try { await navigator.clipboard.writeText(S.exportAll()); toast("Backup copied"); } catch (err) { toast("Copy was blocked by the browser"); } return; }
   if (t.id === "menu-btn") { $("#side").classList.toggle("open"); return; }
