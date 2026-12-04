@@ -1192,7 +1192,95 @@ function mailCopy(v) {
 }
 
 /* Email signature (the Nordic Signature Studio, part of the hub) */
-V.speakers = () => `<div class="spread" style="margin-bottom:14px">${title("Event", "speakers", "The practitioners and experts who present at our education events. Select a speaker to read their full bio.")}<button class="btn ghost" id="copy-speakers">Copy link to this page</button></div><iframe class="embed" src="speakers/index.html?embed=1" title="Education event speakers"></iframe>`;
+/* ── Event speakers ───────────────────────────────
+   Speaker text and photos come from speakers/speakers.json. What the team adds (which section,
+   extra bio versions, the bio practitioners see, a newer headshot) is kept in the "speakers" collection. */
+let SPK = null, spkPub = null, spkLoading = false;
+async function loadSpeakers() {
+  if (SPK || spkLoading) return; spkLoading = true;
+  try { SPK = await (await fetch("speakers/speakers.json")).json(); } catch (e) { SPK = []; }
+  if (S.mode === "api" && S.needLogin) { try { const r = await fetch("/api/public/speakers"); spkPub = r.ok ? (await r.json()).items : []; } catch (e) { spkPub = []; } }
+  spkLoading = false; render();
+}
+const SPK_GROUPS = [["nordic", "Nordic Group speakers", "Our own clinicians, scientists and educators."], ["guest", "Guest speakers", "Practitioners and experts from outside Nordic Group who speak at our events."]];
+const SPK_LANG = { en: "English", de: "German", ru: "Russian", da: "Danish", sv: "Swedish", fi: "Finnish", fr: "French", es: "Spanish", pt: "Portuguese", nl: "Dutch" };
+const isPrac = () => role() === "customer";
+const spkDoc = id => (isPrac() ? (spkPub || []) : (D.speakers || [])).find(x => x.id === id) || {};
+const spkGuess = s => /nordic|dnalife/i.test([s.card, s.post, (s.role || {}).en].join(" ")) ? "nordic" : "guest";
+const spkGroups = s => { const g = spkDoc(s.id).groups; return g && g.length ? g : [spkGuess(s)]; };
+const spkTitle = s => (s.role || {}).en || s.card || "";
+const spkImg = s => { const h = spkDoc(s.id).headshot; return h && safeUrl(h) ? h : "speakers/" + s.img; };
+const words = t => (String(t).match(/\S+/g) || []).length;
+// Every bio version: the original text (one per language) plus any the team has added
+function spkBios(s) {
+  const out = Object.entries(s.bio || {}).map(([l, p]) => ({ id: "orig-" + l, label: "Full biography" + (l !== "en" ? ` (${SPK_LANG[l] || l})` : ""), lang: l, text: p.join("\n\n"), orig: true }));
+  return out.concat((spkDoc(s.id).bios || []).map(b => ({ ...b, lang: b.lang || "en" })));
+}
+// The bio practitioners see. Without a choice: the original bio, in every language it has.
+function spkPublicBios(s) {
+  const d = spkDoc(s.id);
+  if (isPrac() && d.pub) return [d.pub];
+  const all = spkBios(s), pick = d.publicBio && all.find(b => b.id === d.publicBio);
+  return pick ? [pick] : all.filter(b => b.orig);
+}
+const paras = t => String(t).split(/\n\s*\n/).map(p => `<p>${esc(p.trim())}</p>`).join("");
+V.speakers = () => {
+  loadSpeakers();
+  const head = `<div class="spread" style="margin-bottom:14px">${title("Event", "speakers", isPrac() ? "The practitioners and experts who present at our education events. Select a speaker to read their bio." : "Everyone who speaks at our education events. Select a speaker for their bio" + (isPrac() ? "." : ", and to download bios of different lengths and their headshot."))}<button class="btn ghost" id="copy-speakers">Copy link to this page</button></div>`;
+  if (!SPK) return head + `<p class="muted">Loading speakers…</p>`;
+  const q = (state.spkQ || "").toLowerCase(), g = state.spkG || "";
+  const match = s => !q || [s.name, s.post, s.card, spkTitle(s)].join(" ").toLowerCase().includes(q);
+  const sorted = SPK.slice().sort((a, b) => (a.last || a.name).localeCompare(b.last || b.name, "en"));
+  const card = (s, grp) => { const both = spkGroups(s).length > 1, guess = !(spkDoc(s.id).groups || []).length;
+    return `<button class="spk" data-spk="${esc(s.id)}"><img src="${esc(spkImg(s))}" alt="" loading="lazy"><span><b>${esc(s.name)}</b>${s.post ? ` <small>${esc(s.post)}</small>` : ""}<i>${esc(s.card || spkTitle(s))}</i>${!isPrac() && (both || guess) ? `<span class="tags">${both ? `<em class="chip">${grp === "nordic" ? "Also a guest speaker" : "Also Nordic Group"}</em>` : ""}${guess && !isPrac() ? `<em class="chip muted" title="Worked out from their job title. Open the speaker to confirm.">Section not confirmed</em>` : ""}</span>` : ""}</span></button>`; };
+  const bar = `<div class="row" style="margin:0 0 18px;gap:10px;flex-wrap:wrap"><input id="spk-q" type="search" placeholder="Search by name, role or organisation" value="${esc(state.spkQ || "")}" style="max-width:420px">
+    <div class="seg">${[["", "Everyone"], ["nordic", "Nordic Group"], ["guest", "Guest speakers"]].map(([k, l]) => `<button class="btn ${g === k ? "primary" : "ghost"}" data-spkg="${k}">${l}</button>`).join("")}</div></div>`;
+  const sections = SPK_GROUPS.filter(([k]) => !g || g === k).map(([k, h, sub]) => { const list = sorted.filter(s => spkGroups(s).includes(k) && match(s));
+    return `<section style="margin-bottom:34px"><h2 style="margin-bottom:2px">${h} <small class="muted">${list.length}</small></h2><p class="muted small" style="margin:0 0 14px">${sub}</p>${list.length ? `<div class="spk-grid">${list.map(s => card(s, k)).join("")}</div>` : `<div class="empty">No one matches.</div>`}</section>`; }).join("");
+  return head + bar + sections;
+};
+function openSpeaker(id) {
+  const s = (SPK || []).find(x => x.id === id); if (!s) return;
+  const d = spkDoc(s.id), team = !isPrac(), edit = team && canW() && isTeam();
+  const shot = spkImg(s), bios = spkBios(s), pubs = spkPublicBios(s), pubId = d.publicBio || "";
+  const fileName = (b) => `${s.name} - ${b.label}.txt`.replace(/[\\/:*?"<>|]/g, "");
+  openDrawer(s.name, `<div class="spk-head"><img src="${esc(shot)}" alt=""><div><b>${esc(s.name)}</b>${s.post ? `<br><small>${esc(s.post)}</small>` : ""}<p class="muted small" style="margin:6px 0 0">${esc(spkTitle(s))}</p></div></div>
+    ${pubs.map(b => `${pubs.length > 1 ? `<h4 style="margin:16px 0 4px">${esc(SPK_LANG[b.lang] || "")}</h4>` : ""}<div class="spk-bio">${paras(b.text)}</div>`).join("")}
+    ${team ? `<section class="card tint" style="margin-top:20px"><h3>For Nordic colleagues</h3><p class="small muted">Practitioners don't see this part.${pubId ? "" : " They see the full biography."}</p>
+      <ul class="spk-dl">${bios.map(b => `<li><span><b>${esc(b.label)}</b> <small class="muted">${words(b.text)} words${b.lang !== "en" ? " · " + esc(SPK_LANG[b.lang] || b.lang) : ""}${(pubId ? pubId === b.id : b.orig) ? " · practitioners see this" : ""}</small></span>
+        <span class="row"><button class="btn ghost" data-spkcopy="${esc(b.id)}">Copy</button><button class="btn ghost" data-spkdl="${esc(b.id)}">Download</button>${edit && !b.orig ? `<button class="btn ghost" data-spkdel="${esc(b.id)}" aria-label="Remove ${esc(b.label)}">Remove</button>` : ""}</span></li>`).join("")}
+        <li><span><b>Headshot</b> <small class="muted">${d.headshot ? esc(d.headshotName || "latest upload") : "web size, 320 × 320 px"}</small></span><span class="row"><a class="btn ghost" href="${esc(shot)}" download="${esc(s.name)} headshot.jpg">Download</a></span></li></ul></section>` : ""}
+    ${edit ? `<form class="card" id="spk-form" style="margin-top:16px"><h3>Change this speaker</h3>
+      <fieldset style="border:0;padding:0;margin:0 0 12px"><legend class="small"><b>Show them under</b></legend>${SPK_GROUPS.map(([k, h]) => `<label style="flex-direction:row;gap:8px;align-items:center"><input type="checkbox" name="grp" value="${k}"${spkGroups(s).includes(k) ? " checked" : ""} style="width:20px;height:20px"> ${h}</label>`).join("")}</fieldset>
+      <label>Bio practitioners see<select name="publicBio"><option value="">Full biography${Object.keys(s.bio || {}).length > 1 ? " (all languages)" : ""}</option>${bios.filter(b => !(b.orig && b.lang === "en" && Object.keys(s.bio || {}).length === 1)).map(b => `<option value="${esc(b.id)}"${pubId === b.id ? " selected" : ""}>${esc(b.label)}</option>`).join("")}</select></label>
+      <details style="margin:12px 0"><summary><b>Add a bio version</b> (short, medium, for a programme…)</summary>
+        <label>Name<input name="nlabel" placeholder="For example: Short bio, 50 words"></label>
+        <label>Language<select name="nlang">${Object.entries(SPK_LANG).map(([k, l]) => `<option value="${k}">${l}</option>`).join("")}</select></label>
+        <label>Text<textarea name="ntext" rows="6" placeholder="Paste the bio here. Leave a blank line between paragraphs."></textarea></label></details>
+      <label>Newer headshot<input name="headshot" type="url" placeholder="Paste a link to a high-resolution photo" value="${esc(d.headshot || "")}"></label>
+      <label class="small">or upload one<input name="shotfile" type="file" accept="image/*"></label>
+      <div class="row" style="margin-top:10px"><button class="btn primary">Save</button></div></form>` : ""}`, body => {
+    const byId = k => bios.find(b => b.id === k);
+    body.addEventListener("click", async e => { const t = e.target;
+      if (t.dataset.spkcopy) { try { await navigator.clipboard.writeText(byId(t.dataset.spkcopy).text); toast("Bio copied"); } catch (err) { toast("Couldn't copy here"); } }
+      if (t.dataset.spkdl) { const b = byId(t.dataset.spkdl); const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([s.name + "\n" + spkTitle(s) + "\n\n" + b.text + "\n"], { type: "text/plain;charset=utf-8" })); a.download = fileName(b); document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500); }
+      if (t.dataset.spkdel) { const left = (d.bios || []).filter(b => b.id !== t.dataset.spkdel); await guard(S.save("speakers", { id: s.id, bios: left, publicBio: d.publicBio === t.dataset.spkdel ? "" : (d.publicBio || "") }, "Removed a bio version for " + s.name), "Removed"); openSpeaker(s.id); }
+    });
+    const f = body.querySelector("#spk-form"); if (!f) return null;
+    f.onsubmit = async e => { e.preventDefault(); const v = n => f.querySelector(`[name="${n}"]`);
+      const groups = [...f.querySelectorAll('[name="grp"]:checked')].map(x => x.value);
+      if (!groups.length) { toast("Tick at least one section"); return; }
+      const doc = { id: s.id, groups, publicBio: v("publicBio").value, bios: (d.bios || []).slice(), headshot: v("headshot").value.trim(), headshotName: d.headshotName || "" };
+      if (v("ntext").value.trim()) { if (!v("nlabel").value.trim()) { toast("Give the new bio a name, e.g. Short bio"); return; } doc.bios.push({ id: "b" + Date.now().toString(36), label: v("nlabel").value.trim(), lang: v("nlang").value, text: v("ntext").value.trim() }); }
+      const file = v("shotfile").files[0];
+      if (file) { try { const assets = window.claude && await window.claude.use("assets"); if (!assets) { toast("Uploading isn't available here yet; paste a link instead"); return; } toast("Uploading " + file.name + "…"); const r = await assets.upload(file); doc.headshot = r.url; doc.headshotName = file.name; } catch (err) { toast("Upload failed"); return; } }
+      if (doc.headshot && !safeUrl(doc.headshot)) { toast("That headshot link doesn't look right"); return; }
+      // Practitioners get only what they need, worked out here so the server can hand it out without a login
+      const all = bios.concat(doc.bios.filter(b => !bios.some(x => x.id === b.id))), pick = doc.publicBio && all.find(b => b.id === doc.publicBio);
+      doc.pub = pick ? { label: pick.label, lang: pick.lang, text: pick.text } : null;
+      await guard(S.save("speakers", doc, "Updated speaker " + s.name), "Saved"); openSpeaker(s.id); };
+    return null; });
+}
 V.signature = () => { const url = safeUrl(C.links.signature);
   return `<div class="spread" style="margin-bottom:14px">${title("Email", "signature", "Fill in your details, pick your brand, and copy a ready-made signature straight into Gmail. The preview updates as you type.")}<a class="btn ghost" href="${esc(url)}" target="_blank" rel="noopener">Open full screen ↗</a></div>` +
     (ownPage(url) ? `<iframe class="embed" src="${esc(url)}" title="Email signature studio" allow="clipboard-write"></iframe>` : tool(url, "pen", "Nordic Signature Studio", "Make your email signature."));
@@ -1791,6 +1879,8 @@ document.addEventListener("click", async e => {
     toast("Sent to the studio"); mailCopy(vals); return; }
   if (t.id === "restore") { const txt = (document.getElementById("restore-text") || {}).value || ""; let body; try { body = JSON.parse(txt); } catch (err) { toast("That doesn't look like a backup. Copy it again and paste the whole thing."); return; }
     t.disabled = true; try { const r = await fetch("/api/import", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || "failed"); toast(`Brought in ${j.imported} items`); setTimeout(() => location.reload(), 1200); } catch (err) { toast("Couldn't bring it in: " + (err.message || "try again")); t.disabled = false; } return; }
+  const sp = t.closest("[data-spk]"); if (sp) { openSpeaker(sp.dataset.spk); return; }
+  const spg = t.closest("[data-spkg]"); if (spg) { state.spkG = spg.dataset.spkg; render(); return; }
   if (t.id === "copy-speakers") { const link = location.origin + location.pathname + "#speakers"; try { await navigator.clipboard.writeText(link); toast("Link copied: " + link); } catch (err) { prompt("Copy this link:", link); } return; }
   if (t.id === "copy-prac") { const link = location.origin + location.pathname + "#customers"; try { await navigator.clipboard.writeText(link); toast("Link copied: " + link); } catch (err) { prompt("Copy this link:", link); } return; }
   if (t.id === "backup") { try { await navigator.clipboard.writeText(S.exportAll()); toast("Backup copied"); } catch (err) { toast("Copy was blocked by the browser"); } return; }
@@ -1865,6 +1955,8 @@ document.addEventListener("input", e => { const nb = e.target.closest("[data-nam
   const base = fileBase(m, nb.querySelector('[name="ver"]').value, nb.querySelector('[name="mmyy"]').value.replace(/\D/g, "").slice(0, 4));
   nb.querySelectorAll("[data-fn]").forEach(c => c.textContent = `${base}_${c.dataset.fn}.pdf`); });
 document.addEventListener("input", e => { if (e.target.id === "mat-q") { clearTimeout(window.__mq); const v = e.target.value; window.__mq = setTimeout(() => { state.q = v.trim().toLowerCase(); const s = $("#search"); if (s) s.value = v; render(); }, 250); } });
+document.addEventListener("input", e => { if (e.target.id !== "spk-q") return; clearTimeout(window.__sq); const v = e.target.value;
+  window.__sq = setTimeout(() => { state.spkQ = v; render(); const n = $("#spk-q"); if (n) { n.focus(); n.setSelectionRange(v.length, v.length); } }, 200); });
 document.addEventListener("change", e => {
   if (e.target.id === "show-retired") { state.showRetired = e.target.checked; render(); return; }
   if (e.target.id === "mat-stock") { state.matStock = e.target.value; render(); return; }

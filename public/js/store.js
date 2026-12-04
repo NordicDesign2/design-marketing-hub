@@ -6,7 +6,7 @@
  * The UI only ever calls Store.*, so moving to Railway changes nothing in the pages.
  */
 window.Store = (() => {
-  const COLS = ["tasks", "requests", "print", "stock", "resources", "social", "events", "quotes", "labels", "matfiles", "newcodes", "audits", "auditcounts", "translations", "glossary", "testdocs", "links"];
+  const COLS = ["tasks", "requests", "print", "stock", "resources", "social", "events", "quotes", "labels", "matfiles", "newcodes", "audits", "auditcounts", "translations", "glossary", "testdocs", "links", "speakers"];
   const data = { tasks: [], requests: [], print: [], stock: [], resources: [], social: [], events: [], quotes: [], labels: [], matfiles: [], newcodes: [], audits: [], auditcounts: [], translations: [], glossary: [], testdocs: [], links: [], activity: [] };
   const listeners = new Set();
   const nameCache = {};
@@ -110,7 +110,7 @@ window.Store = (() => {
     async save(col, doc) {
       const r = doc.id && data[col].some(x => x.id === doc.id)
         ? await this.call("PUT", `/api/${col}/${encodeURIComponent(doc.id)}`, strip(doc))
-        : await this.call("POST", `/api/${col}`, strip(doc));
+        : await this.call("POST", `/api/${col}`, doc); // a given id (material code, speaker) is kept
       await this.refresh(); return r;
     },
     async del(col, id) { await this.call("DELETE", `/api/${col}/${encodeURIComponent(id)}`); await this.refresh(); },

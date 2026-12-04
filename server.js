@@ -34,7 +34,7 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS activity_at ON activity(at);
 `);
 
-const COLS = ["tasks", "requests", "print", "stock", "resources", "social", "events", "quotes", "labels", "matfiles", "newcodes", "audits", "auditcounts", "translations", "glossary", "testdocs", "links"];
+const COLS = ["tasks", "requests", "print", "stock", "resources", "social", "events", "quotes", "labels", "matfiles", "newcodes", "audits", "auditcounts", "translations", "glossary", "testdocs", "links", "speakers"];
 const ROLES = ["admin", "design", "marketing", "team", "sales", "warehouse", "translator"];
 const uid = () => Date.now().toString(36) + crypto.randomBytes(4).toString("hex");
 const now = () => new Date().toISOString();
@@ -99,9 +99,9 @@ const CAN = {
   team: { read: COLS, write: COLS },
   design: { read: COLS, write: COLS },
   marketing: { read: COLS, write: COLS },
-  sales: { read: ["requests", "resources", "events", "matfiles", "testdocs", "translations", "glossary"], create: ["requests"] },
-  translator: { read: ["translations", "matfiles", "glossary", "testdocs", "links", "events", "resources"], fields: { translations: ["status", "result", "resultName", "log", "nextUp", "passedBy", "passedAt", "segments"] } },
-  warehouse: { read: ["requests", "stock", "resources", "events", "matfiles", "audits", "auditcounts", "testdocs"], create: ["audits", "auditcounts"], fields: { requests: ["pack", "status"], stock: ["onHand", "lastCounted"], audits: ["status", "finishedAt", "finishedBy", "summary"], auditcounts: ["n", "damaged", "note", "by", "at", "audit", "stockId"] } },
+  sales: { read: ["requests", "resources", "events", "matfiles", "testdocs", "translations", "glossary", "speakers"], create: ["requests"] },
+  translator: { read: ["translations", "matfiles", "glossary", "testdocs", "links", "events", "resources", "speakers"], fields: { translations: ["status", "result", "resultName", "log", "nextUp", "passedBy", "passedAt", "segments"] } },
+  warehouse: { read: ["requests", "stock", "resources", "events", "matfiles", "audits", "auditcounts", "testdocs", "speakers"], create: ["audits", "auditcounts"], fields: { requests: ["pack", "status"], stock: ["onHand", "lastCounted"], audits: ["status", "finishedAt", "finishedBy", "summary"], auditcounts: ["n", "damaged", "note", "by", "at", "audit", "stockId"] } },
 };
 function visibleRows(user, col) {
   const rows = db.prepare("SELECT * FROM docs WHERE col = ?").all(col).map(rowOut);
@@ -225,7 +225,10 @@ app.post("/api/:col", (req, res, next) => COLS.includes(req.params.col) ? next()
   if (!(can.write || []).includes(col) && !(can.create || []).includes(col)) return res.status(403).json({ error: "Not allowed" });
   const body = clean(req.body);
   if (req.user.role === "sales") { body.status = "New"; if (!body.requester) body.requester = req.user.name; }
-  const id = uid(), t = now();
+  // Keep the page's own id when it has one (material codes like BR-001, speaker names), so records line up
+  const want = typeof req.body?.id === "string" && /^[A-Za-z0-9_.-]{1,80}$/.test(req.body.id) ? req.body.id : "";
+  if (want && db.prepare("SELECT 1 FROM docs WHERE col = ? AND id = ?").get(col, want)) return res.status(409).json({ error: "That already exists. Refresh and try again." });
+  const id = want || uid(), t = now();
   db.prepare("INSERT INTO docs (col,id,data,created_at,created_by,updated_at,updated_by) VALUES (?,?,?,?,?,?,?)").run(col, id, JSON.stringify(body), t, req.user.id, t, req.user.id);
   log(req.user, col, id, labelOf(body), "created");
   res.status(201).json({ id });
@@ -264,6 +267,14 @@ app.delete("/api/:col/:id", (req, res, next) => COLS.includes(req.params.col) ? 
 app.get("/api/public/resources", (req, res) => {
   const items = db.prepare("SELECT * FROM docs WHERE col = 'resources'").all().map(rowOut).filter(r => r.public)
     .map(({ id, title, kind, brand, url, summary }) => ({ id, title, kind, brand, url, summary, public: true }));
+  res.json({ items });
+});
+
+// Speakers for practitioners (no login): only which section they're in and the bio picked for them.
+// Extra bio versions and headshot downloads stay for signed-in colleagues.
+app.get("/api/public/speakers", (req, res) => {
+  const items = db.prepare("SELECT * FROM docs WHERE col = 'speakers'").all().map(rowOut)
+    .map(({ id, groups, pub, headshot }) => ({ id, groups: Array.isArray(groups) ? groups : [], pub: pub && pub.text ? { label: pub.label, lang: pub.lang, text: pub.text } : null, headshot: typeof headshot === "string" ? headshot : "" }));
   res.json({ items });
 });
 
