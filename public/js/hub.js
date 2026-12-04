@@ -1561,7 +1561,7 @@ V.customers = () => {
 };
 
 /* People (Railway admin only) */
-const roleOpts = cur => ["design", "marketing", "sales", "warehouse", "translator", "admin"].map(r => `<option value="${r}"${r === cur ? " selected" : ""}>${esc(ROLE_LABEL[r])}</option>`).join("");
+const roleOpts = cur => ["design", "marketing", "sales", "warehouse", "translator", "admin"].filter(r => r !== "admin" || S.me.owner || cur === "admin").map(r => `<option value="${r}"${r === cur ? " selected" : ""}>${esc(ROLE_LABEL[r])}</option>`).join("");
 let people = null;
 V.people = () => {
   if (!people) fetch("/api/users", { credentials: "same-origin" }).then(r => r.json()).then(r => { people = r.users || []; render(); }).catch(() => { people = []; render(); });
@@ -1917,7 +1917,7 @@ document.addEventListener("drop", e => { const cs = e.target.closest?.("[data-dr
 
 function openUser(u) {
   openDrawer(u.name, `<form class="form" id="edit-user"><label class="full">Name<input name="name" type="text" value="${esc(u.name)}"></label>
-    <label>Team<select name="role">${roleOpts(u.role)}</select></label>
+    ${S.me.owner && u.id !== S.me.id ? `<label>Team<select name="role">${roleOpts(u.role)}</select><small class="muted">Changes what they see the next time they open the hub.</small></label>` : `<label>Team<select name="role" disabled>${roleOpts(u.role)}</select><small class="muted">${u.id === S.me.id && S.me.owner ? "Your own account always stays admin." : "Only Gabby can change someone's team."}</small></label>`}
     <label>New password<input name="password" type="text" minlength="10" placeholder="Leave blank to keep"></label>
     <label class="full" style="flex-direction:row;gap:8px;align-items:center"><input type="checkbox" name="active"${u.active !== false ? " checked" : ""} style="width:20px;height:20px"> Can sign in</label>
     <div class="full row"><button class="btn primary">Save</button><button type="button" class="btn" id="new-invite">${u.pending ? "Get their set-password link again" : "Send a link to choose a new password"}</button></div></form>`, body => {

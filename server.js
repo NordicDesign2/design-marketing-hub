@@ -42,6 +42,9 @@ const now = () => new Date().toISOString();
 // Set-your-own-password links (added later, so add the columns if missing)
 for (const c of ["invite_hash TEXT", "invite_expires TEXT"]) { try { db.exec("ALTER TABLE users ADD COLUMN " + c); } catch (e) {} }
 const INVITE_DAYS = 14;
+// The hub owner (the ADMIN_EMAIL account) is the only person who can change someone's team
+const isOwner = u => !!u && !!process.env.ADMIN_EMAIL && u.email === process.env.ADMIN_EMAIL.toLowerCase().trim();
+const meOut = u => ({ id: u.id, name: u.name, role: u.role, owner: isOwner(u) });
 const sha = t => crypto.createHash("sha256").update(String(t)).digest("hex");
 function newInvite(userId) {
   const token = crypto.randomBytes(24).toString("base64url");
@@ -180,10 +183,10 @@ app.post("/api/login", (req, res) => {
   if (!u || !u.active || !verify(String(password || ""), u.pass)) { a.n++; attempts.set(ip, a); return res.status(401).json({ error: "That email and password don't match." }); }
   attempts.delete(ip);
   setSession(res, u.id);
-  res.json({ user: { id: u.id, name: u.name, role: u.role } });
+  res.json({ user: meOut(u) });
 });
 app.post("/api/logout", (req, res) => { res.clearCookie("hub"); res.status(204).end(); });
-app.get("/api/me", auth, (req, res) => res.json({ user: { id: req.user.id, name: req.user.name, role: req.user.role } }));
+app.get("/api/me", auth, (req, res) => res.json({ user: meOut(req.user) }));
 
 app.get("/api/data", auth, (req, res) => {
   const can = CAN[req.user.role] || {};
@@ -270,6 +273,7 @@ app.post("/api/users", auth, admin, (req, res) => {
   const { name, email, role, password } = req.body || {};
   if (!name || !email || !ROLES.includes(role)) return res.status(400).json({ error: "Name, email and role are needed" });
   if (password && String(password).length < 10) return res.status(400).json({ error: "Passwords need 10+ characters, or leave it blank to send a link" });
+  if (role === "admin" && !isOwner(req.user)) return res.status(403).json({ error: "Only Gabby can add another admin" });
   try {
     const id = uid();
     db.prepare("INSERT INTO users (id,name,email,role,pass,active,created_at) VALUES (?,?,?,?,?,1,?)").run(id, String(name).slice(0, 80), String(email).toLowerCase().trim(), role, password ? hash(String(password)) : "", now());
@@ -283,6 +287,8 @@ app.put("/api/users/:id", auth, admin, (req, res) => {
   if (!u) return res.status(404).json({ error: "Not found" });
   const { name, role, password, active } = req.body || {};
   if (role && !ROLES.includes(role)) return res.status(400).json({ error: "Unknown role" });
+  if (role && role !== u.role && !isOwner(req.user)) return res.status(403).json({ error: "Only Gabby can change someone's team" });
+  if (isOwner(u) && ((role && role !== "admin") || active === false)) return res.status(400).json({ error: "The hub owner's account always stays an active admin" });
   if (password && String(password).length < 10) return res.status(400).json({ error: "Passwords need 10+ characters" });
   db.prepare("UPDATE users SET name = ?, role = ?, active = ?, pass = ? WHERE id = ?").run(name || u.name, role || u.role, active === false ? 0 : 1, password ? hash(String(password)) : u.pass, u.id);
   log(req.user, "users", u.id, name || u.name, "updated", diff({ name: u.name, role: u.role, active: !!u.active }, { name: name || u.name, role: role || u.role, active: active !== false }).concat(password ? [{ f: "password", from: "", to: "reset" }] : []));
@@ -310,7 +316,7 @@ app.post("/api/invite", (req, res) => {
   db.prepare("UPDATE users SET pass = ?, invite_hash = NULL, invite_expires = NULL WHERE id = ?").run(hash(String(password)), u.id);
   log(u, "users", u.id, u.name, "updated", [{ f: "password", from: "", to: "set by them" }]);
   setSession(res, u.id);
-  res.json({ user: { id: u.id, name: u.name, role: u.role } });
+  res.json({ user: meOut(u) });
 });
 
 // Optional one-off import of a JSON backup copied from the hub's Studio tools page (admin only)
