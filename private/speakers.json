@@ -615,7 +615,16 @@
    ]
   },
   "img": "img/graeme-jones.jpg",
-  "card": "Clinical Development Director, Nordic Laboratories"
+  "card": "Clinical Development Director, Nordic Laboratories",
+  "archived": [
+   {
+    "id": "graeme-old-en",
+    "label": "Earlier biography",
+    "lang": "en",
+    "text": "With extensive clinical experience from his own patient work, Graeme is deeply passionate about teaching and coaching medical professionals and health therapists in functional medicine and nutritional science.\n\nOver the past 20 years, Graeme has built a broad and in-depth expertise across medicine, fitness, rehabilitation, nutrition, and clinical research. His academic background includes qualifications in lifestyle medicine, nutritional physiology, nutrigenomics, and a bachelor’s degree in Sport, Health & Exercise. He has also worked extensively within concierge medicine and longevity, providing personalised healthcare solutions focused on optimising long-term health, performance, and disease prevention.\n\nBefore moving to Sweden, he led one of the UK’s largest preventive medicine units at the Nuffield Hospital Southampton. He also collaborated with some of Europe’s leading specialists in neurology, spinal surgery, pain management, psychology, and physiotherapy in London’s Harley Street district. In addition, he has worked at the London Clinic and served as a consultant for Parasitology Centre Inc. Arizona, various insurance companies, and several major international corporations.\n\nGraeme has also worked with many elite professional athletes across the world, further enriching his expertise in performance, rehabilitation, and longevity-focused healthcare. He is the founder of Nordic Clinic in Stockholm and in addition to his clinical practice he collaborates on clinical research with the prestigious Karolinska Institute, contributing to advancements in medical science and patient care utilising a personalised medicine approach.",
+    "archivedAt": "2026-12-04"
+   }
+  ]
  },
  {
   "id": "grant-fourie",
