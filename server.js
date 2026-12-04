@@ -351,7 +351,7 @@ let speakersCache = null;
 const speakersAll = () => speakersCache || (speakersCache = JSON.parse(fs.readFileSync(SPEAKERS_FILE, "utf8")));
 function speakersPublic() {
   const picked = new Map(db.prepare("SELECT * FROM docs WHERE col = 'speakers'").all().map(rowOut).map(d => [d.id, d]));
-  return speakersAll().map(s => {
+  return speakersAll().filter(s => !(picked.get(s.id) || {}).removed).map(s => {
     const d = picked.get(s.id) || {}, { id, name, first, last, post, role, img, card } = s;
     let bio = s.bio || {};
     if (d.pub && d.pub.text) bio = { [d.pub.lang || "en"]: String(d.pub.text).split(/\n\s*\n/) };

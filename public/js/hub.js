@@ -1233,14 +1233,18 @@ V.speakers = () => {
   if (!SPK) return head + `<p class="muted">Loading speakers…</p>`;
   const q = (state.spkQ || "").toLowerCase(), g = state.spkG || "";
   const match = s => !q || [s.name, s.post, s.card, spkTitle(s)].join(" ").toLowerCase().includes(q);
-  const sorted = SPK.slice().sort((a, b) => (a.last || a.name).localeCompare(b.last || b.name, "en"));
+  const isGone = s => !!spkDoc(s.id).removed;
+  const removed = SPK.filter(isGone);
+  const sorted = SPK.filter(s => !isGone(s)).sort((a, b) => (a.last || a.name).localeCompare(b.last || b.name, "en"));
   const card = (s, grp) => { const both = spkGroups(s).length > 1, guess = !(spkDoc(s.id).groups || []).length;
     return `<button class="spk" data-spk="${esc(s.id)}"><img src="${esc(spkImg(s))}" alt="" loading="lazy"><span><b>${esc(s.name)}</b>${s.post ? ` <small>${esc(s.post)}</small>` : ""}<i>${esc(s.card || spkTitle(s))}</i>${!isPrac() && (both || guess) ? `<span class="tags">${both ? `<em class="chip">${grp === "nordic" ? "Also a guest speaker" : "Also Nordic Group"}</em>` : ""}${guess && !isPrac() ? `<em class="chip muted" title="Worked out from their job title. Open the speaker to confirm.">Section not confirmed</em>` : ""}</span>` : ""}</span></button>`; };
   const bar = `<div class="row" style="margin:0 0 18px;gap:10px;flex-wrap:wrap"><input id="spk-q" type="search" placeholder="Search by name, role or organisation" value="${esc(state.spkQ || "")}" style="max-width:420px">
     <div class="seg">${[["", "Everyone"], ["nordic", "Nordic Group"], ["guest", "Guest speakers"]].map(([k, l]) => `<button class="btn ${g === k ? "primary" : "ghost"}" data-spkg="${k}">${l}</button>`).join("")}</div></div>`;
   const sections = SPK_GROUPS.filter(([k]) => !g || g === k).map(([k, h, sub]) => { const list = sorted.filter(s => spkGroups(s).includes(k) && match(s));
     return `<section style="margin-bottom:34px"><h2 style="margin-bottom:2px">${h} <small class="muted">${list.length}</small></h2><p class="muted small" style="margin:0 0 14px">${sub}</p>${list.length ? `<div class="spk-grid">${list.map(s => card(s, k)).join("")}</div>` : `<div class="empty">No one matches.</div>`}</section>`; }).join("");
-  return head + bar + sections;
+  const bin = !isPrac() && isHubAdmin() && removed.length ? `<details class="card" style="margin-top:10px"><summary><b>Deleted speakers</b> <small class="muted">${removed.length} · only you can see these</small></summary>
+    <ul class="spk-dl">${removed.map(s => `<li><span><b>${esc(s.name)}</b> <small class="muted">deleted ${esc(fmtDateY(spkDoc(s.id).removedAt))}</small></span><span class="row"><button class="btn ghost" data-spkrestore="${esc(s.id)}">Restore</button></span></li>`).join("")}</ul></details>` : "";
+  return head + bar + sections + bin;
 };
 function openSpeaker(id) {
   const s = (SPK || []).find(x => x.id === id); if (!s) return;
@@ -1266,7 +1270,7 @@ function openSpeaker(id) {
         <label>Text<textarea name="ntext" rows="6" placeholder="Paste the bio here. Leave a blank line between paragraphs."></textarea></label></details>
       <label>Newer headshot<input name="headshot" type="url" placeholder="Paste a link to a high-resolution photo" value="${esc(d.headshot || "")}"></label>
       <label class="small">or upload one<input name="shotfile" type="file" accept="image/*"></label>
-      <div class="row" style="margin-top:10px"><button class="btn primary">Save</button></div></form>` : ""}`, body => {
+      <div class="row" style="margin-top:10px;justify-content:space-between"><button class="btn primary">Save</button>${isHubAdmin() ? `<button type="button" class="btn ghost danger" data-spkremove="${esc(s.id)}">Delete speaker</button>` : ""}</div></form>` : ""}`, body => {
     const byId = k => bios.find(b => b.id === k) || archived.find(b => b.id === k);
     body.addEventListener("click", async e => { const t = e.target;
       if (t.dataset.spkcopy) { try { await navigator.clipboard.writeText(byId(t.dataset.spkcopy).text); toast("Bio copied"); } catch (err) { toast("Couldn't copy here"); } }
@@ -1277,6 +1281,8 @@ function openSpeaker(id) {
         if (target && (target.orig || target.fixed)) { await guard(S.save("speakers", { id: s.id, archivedIds: (d.archivedIds || []).concat([{ id: bid, archivedAt: today() }]) }, "Archived a bio for " + s.name), "Moved to the archive"); openSpeaker(s.id); return; }
         const gone = (d.bios || []).find(b => b.id === bid), left = (d.bios || []).filter(b => b.id !== bid), wasPub = d.publicBio === bid;
         await guard(S.save("speakers", { id: s.id, bios: left, archived: (d.archived || []).concat(gone ? [{ ...gone, archivedAt: today() }] : []), publicBio: wasPub ? "" : (d.publicBio || ""), pub: wasPub ? null : (d.pub || null) }, "Archived a bio for " + s.name), wasPub ? "Archived. Practitioners now see the full biography." : "Moved to the archive"); openSpeaker(s.id); }
+      if (t.dataset.spkremove) { if (!t.dataset.sure) { t.dataset.sure = "1"; t.textContent = `Tap again to delete ${s.name}`; t.insertAdjacentHTML("afterend", `<small class="muted" style="display:block;margin-top:6px">They'll disappear from the page for everyone, including practitioners. You can restore them from "Deleted speakers" at the bottom of the page.</small>`); return; }
+        await guard(S.save("speakers", { id: s.id, removed: true, removedAt: today() }, "Deleted speaker " + s.name), s.name + " deleted"); closeDrawer(); render(); return; }
       if (t.dataset.spkunarch) { if ((d.archivedIds || []).some(a => a.id === t.dataset.spkunarch)) { await guard(S.save("speakers", { id: s.id, archivedIds: d.archivedIds.filter(a => a.id !== t.dataset.spkunarch) }, "Brought back a bio for " + s.name), "Back in the list"); openSpeaker(s.id); return; }
         const back = (d.archived || []).find(b => b.id === t.dataset.spkunarch); if (!back) return; const { archivedAt, ...b } = back;
         await guard(S.save("speakers", { id: s.id, bios: (d.bios || []).concat([b]), archived: (d.archived || []).filter(x => x.id !== b.id) }, "Brought back a bio for " + s.name), "Back in the list"); openSpeaker(s.id); }
@@ -1894,6 +1900,7 @@ document.addEventListener("click", async e => {
     toast("Sent to the studio"); mailCopy(vals); return; }
   if (t.id === "restore") { const txt = (document.getElementById("restore-text") || {}).value || ""; let body; try { body = JSON.parse(txt); } catch (err) { toast("That doesn't look like a backup. Copy it again and paste the whole thing."); return; }
     t.disabled = true; try { const r = await fetch("/api/import", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || "failed"); toast(`Brought in ${j.imported} items`); setTimeout(() => location.reload(), 1200); } catch (err) { toast("Couldn't bring it in: " + (err.message || "try again")); t.disabled = false; } return; }
+  const sr = t.closest("[data-spkrestore]"); if (sr) { const sp0 = (SPK || []).find(x => x.id === sr.dataset.spkrestore); await guard(S.save("speakers", { id: sr.dataset.spkrestore, removed: false, removedAt: "" }, "Restored speaker " + (sp0 ? sp0.name : "")), "Restored"); render(); return; }
   const sp = t.closest("[data-spk]"); if (sp) { openSpeaker(sp.dataset.spk); return; }
   const spg = t.closest("[data-spkg]"); if (spg) { state.spkG = spg.dataset.spkg; render(); return; }
   if (t.id === "copy-speakers") { const link = location.origin + location.pathname + "#speakers"; try { await navigator.clipboard.writeText(link); toast("Link copied: " + link); } catch (err) { prompt("Copy this link:", link); } return; }
