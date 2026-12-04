@@ -1245,12 +1245,14 @@ function openSpeaker(id) {
   const s = (SPK || []).find(x => x.id === id); if (!s) return;
   const d = spkDoc(s.id), team = !isPrac(), edit = team && canW() && isTeam();
   const shot = spkImg(s), pubIdDefault = s.publicBio || "", hires = d.headshot && safeUrl(d.headshot) ? d.headshot : s.headshot ? "speakers/" + s.headshot : shot, bios = spkBios(s), pubs = spkPublicBios(s), pubId = d.publicBio || s.publicBio || "";
+  const archived = (s.archived || []).map(b => ({ ...b, fixed: true })).concat((d.archived || []).map(b => ({ ...b, fromHub: true })));
   const fileName = (b) => `${s.name} - ${b.label}.txt`.replace(/[\\/:*?"<>|]/g, "");
   openDrawer(s.name, `<div class="spk-head"><img src="${esc(shot)}" alt=""><div><b>${esc(s.name)}</b>${s.post ? `<br><small>${esc(s.post)}</small>` : ""}<p class="muted small" style="margin:6px 0 0">${esc(spkTitle(s))}</p></div></div>
     ${pubs.map(b => `${pubs.length > 1 ? `<h4 style="margin:16px 0 4px">${esc(SPK_LANG[b.lang] || "")}</h4>` : ""}<div class="spk-bio">${paras(b.text)}</div>`).join("")}
     ${team ? `<section class="card tint" style="margin-top:20px"><h3>For Nordic colleagues</h3><p class="small muted">Practitioners don't see this part.${pubId ? "" : ` They see ${esc(s.bioLabel ? s.bioLabel.split(" (")[0] : "the full biography")}.`}</p>
       <ul class="spk-dl">${bios.map(b => `<li><span><b>${esc(b.label)}</b> <small class="muted">${words(b.text)} words${b.lang !== "en" ? " · " + esc(SPK_LANG[b.lang] || b.lang) : ""}${(pubId ? pubId === b.id : b.orig) ? " · practitioners see this" : ""}</small></span>
-        <span class="row"><button class="btn ghost" data-spkcopy="${esc(b.id)}">Copy</button><button class="btn ghost" data-spkdl="${esc(b.id)}">Download</button>${edit && !b.orig && !b.fixed ? `<button class="btn ghost" data-spkdel="${esc(b.id)}" aria-label="Remove ${esc(b.label)}">Remove</button>` : ""}</span></li>`).join("")}
+        <span class="row"><button class="btn ghost" data-spkcopy="${esc(b.id)}">Copy</button><button class="btn ghost" data-spkdl="${esc(b.id)}">Download</button>${edit && !b.orig && !b.fixed ? `<button class="btn ghost" data-spkdel="${esc(b.id)}" aria-label="Archive ${esc(b.label)}">Archive</button>` : ""}</span></li>`).join("")}
+        ${archived.length ? `<li class="spk-arch"><details><summary><b>Archive</b> <small class="muted">${archived.length} older ${archived.length > 1 ? "bios" : "bio"}, kept for reference</small></summary><ul class="spk-dl">${archived.map(b => `<li><span><b>${esc(b.label)}</b> <small class="muted">${words(b.text)} words${b.lang !== "en" ? " · " + esc(SPK_LANG[b.lang] || b.lang) : ""}${b.archivedAt ? " · archived " + esc(fmtDateY(b.archivedAt)) : ""}</small></span><span class="row"><button class="btn ghost" data-spkcopy="${esc(b.id)}">Copy</button><button class="btn ghost" data-spkdl="${esc(b.id)}">Download</button>${edit && b.fromHub ? `<button class="btn ghost" data-spkunarch="${esc(b.id)}">Bring back</button>` : ""}</span></li>`).join("")}</ul></details></li>` : ""}
         <li><span><b>Headshot</b> <small class="muted">${d.headshot ? esc(d.headshotName || "latest upload") : s.headshot ? esc(s.headshotName || "high resolution") : "web size only, 320 × 320 px"}</small></span><span class="row"><a class="btn ghost" href="${esc(hires)}" download="${esc(s.name)} headshot.jpg">Download</a></span></li></ul></section>` : ""}
     ${edit ? `<form class="card" id="spk-form" style="margin-top:16px"><h3>Change this speaker</h3>
       <fieldset style="border:0;padding:0;margin:0 0 12px"><legend class="small"><b>Show them under</b></legend>${SPK_GROUPS.map(([k, h]) => `<label style="flex-direction:row;gap:8px;align-items:center"><input type="checkbox" name="grp" value="${k}"${spkGroups(s).includes(k) ? " checked" : ""} style="width:20px;height:20px"> ${h}</label>`).join("")}</fieldset>
@@ -1262,11 +1264,14 @@ function openSpeaker(id) {
       <label>Newer headshot<input name="headshot" type="url" placeholder="Paste a link to a high-resolution photo" value="${esc(d.headshot || "")}"></label>
       <label class="small">or upload one<input name="shotfile" type="file" accept="image/*"></label>
       <div class="row" style="margin-top:10px"><button class="btn primary">Save</button></div></form>` : ""}`, body => {
-    const byId = k => bios.find(b => b.id === k);
+    const byId = k => bios.find(b => b.id === k) || archived.find(b => b.id === k);
     body.addEventListener("click", async e => { const t = e.target;
       if (t.dataset.spkcopy) { try { await navigator.clipboard.writeText(byId(t.dataset.spkcopy).text); toast("Bio copied"); } catch (err) { toast("Couldn't copy here"); } }
       if (t.dataset.spkdl) { const b = byId(t.dataset.spkdl); const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([s.name + "\n" + spkTitle(s) + "\n\n" + b.text + "\n"], { type: "text/plain;charset=utf-8" })); a.download = fileName(b); document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500); }
-      if (t.dataset.spkdel) { const left = (d.bios || []).filter(b => b.id !== t.dataset.spkdel); await guard(S.save("speakers", { id: s.id, bios: left, publicBio: d.publicBio === t.dataset.spkdel ? "" : (d.publicBio || "") }, "Removed a bio version for " + s.name), "Removed"); openSpeaker(s.id); }
+      if (t.dataset.spkdel) { const gone = (d.bios || []).find(b => b.id === t.dataset.spkdel), left = (d.bios || []).filter(b => b.id !== t.dataset.spkdel), wasPub = d.publicBio === t.dataset.spkdel;
+        await guard(S.save("speakers", { id: s.id, bios: left, archived: (d.archived || []).concat(gone ? [{ ...gone, archivedAt: today() }] : []), publicBio: wasPub ? "" : (d.publicBio || ""), pub: wasPub ? null : (d.pub || null) }, "Archived a bio for " + s.name), wasPub ? "Archived. Practitioners now see the full biography." : "Moved to the archive"); openSpeaker(s.id); }
+      if (t.dataset.spkunarch) { const back = (d.archived || []).find(b => b.id === t.dataset.spkunarch); if (!back) return; const { archivedAt, ...b } = back;
+        await guard(S.save("speakers", { id: s.id, bios: (d.bios || []).concat([b]), archived: (d.archived || []).filter(x => x.id !== b.id) }, "Brought back a bio for " + s.name), "Back in the list"); openSpeaker(s.id); }
     });
     const f = body.querySelector("#spk-form"); if (!f) return null;
     f.onsubmit = async e => { e.preventDefault(); const v = n => f.querySelector(`[name="${n}"]`);

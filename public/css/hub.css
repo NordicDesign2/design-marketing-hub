@@ -484,3 +484,4 @@ button.stat{border:0;background:none;font:inherit;text-align:left;cursor:pointer
 .spk-bio p{margin:0 0 .8em;line-height:1.6}
 .spk-dl{list-style:none;padding:0;margin:10px 0 0}
 .spk-dl li{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--line);flex-wrap:wrap}
+.spk-arch{display:block!important}.spk-arch summary{cursor:pointer;padding:2px 0}.spk-arch .spk-dl{margin-left:12px}
